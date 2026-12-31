@@ -26,6 +26,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Optional Cloudflare Pages copy (mscw-calc.pages.dev). Add these two repo
+      # secrets to turn it on; without them the step is skipped.
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -74,6 +79,15 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+      - name: Deploy to Cloudflare Pages (only if the secrets are set)
+        if: env.CF_TOKEN != '' && env.CF_ACCOUNT != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          preCommands: npx wrangler pages project create mscw-calc --production-branch=main || true
+          command: pages deploy dist --project-name=mscw-calc --branch=main --commit-dirty=true
 
   deploy:
     needs: build
