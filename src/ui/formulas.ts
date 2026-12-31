@@ -2,7 +2,7 @@ import {
   computeAttack, getRuleset, masteryFactor, RULESET_V2_1_0, RULESETS,
   type AttackSpec, type CharacterInput, type Confidence, type MonsterInput, type Ruleset, type StatName, type WeaponType,
 } from "../engine";
-import { JOBS, type JobDef } from "../classes";
+import { isMage, JOBS, mainSpell, type JobDef } from "../classes";
 import type { GameData, SkillData, Weapon } from "../data";
 import { tr, tx } from "../i18n";
 import { JOB1_GUIDES, RECS } from "../recs";
@@ -12,7 +12,6 @@ import { saveView, view } from "./view";
 
 const MEOWDB_DMG = "https://meowdb.com/msclassic/formulas/damage";
 const DUMMY: MonsterInput = { name: "Dummy", level: 1, hp: 1e9, wdef: 0, mdef: 0 };
-const MAIN_SPELL: Record<number, number> = { 200: 2001002, 210: 2101003, 220: 2201003, 230: 2301004 };
 
 let sampleLevel = view().sampleLevel ?? 50;
 
@@ -64,7 +63,7 @@ function bestWeapon(weapons: Weapon[], type: WeaponType, level: number, magic: b
 /** A rough sample build: every AP into the main stat after weapon requirements. */
 function sampleBuild(job: JobDef, type: WeaponType, level: number, data: GameData, rs: Ruleset):
   { char: CharacterInput; spec: AttackSpec; weapon: Weapon } | null {
-  const magic = job.id >= 200 && job.id < 300;
+  const magic = isMage(job);
   const w = bestWeapon(data.weapons, type, level, magic);
   if (!w) return null;
   const pool = 5 * level + 36;
@@ -78,8 +77,7 @@ function sampleBuild(job: JobDef, type: WeaponType, level: number, data: GameDat
     level, stats, totalWatk: w.watk + 5, totalMatk: w.matk, weapon: type,
     masteryLevel: job.id % 100 === 0 ? 0 : 10, critRatePct: 5, critDamagePct: 120,
   };
-  const spellId = MAIN_SPELL[job.id];
-  const spell = spellId ? data.skills.find((s) => s.id === spellId) : undefined;
+  const spell = mainSpell(job, data.skills);
   const spec: AttackSpec = spell ? { skill: spell, skillLevel: spell.levels.length } : { skillLevel: 1, meleeAction: "mixed" };
   return { char, spec, weapon: w };
 }
@@ -182,6 +180,7 @@ M   = (Mastery / 10 + 0.1) × 0.7       → mastery 10 = 0.77, ${tr("chưa có",
       <ul>
         <li>${tr("<b>S</b> = % damage của skill / 100 (đánh thường = 1). <b>W</b> = hệ số vũ khí theo kiểu đánh (bảng bên dưới).", "<b>S</b> = skill damage % / 100 (basic attack = 1). <b>W</b> = weapon multiplier for the attack type (table below).")}</li>
         <li>${tr("<b>Chính / Phụ</b> theo vũ khí, không theo nghề: kiếm, rìu, chùy, thương, giáo, đũa/gậy đánh thường → STR / DEX; cung, nỏ → DEX / STR; dao găm, vuốt → LUK / STR + DEX.", "<b>Main / second</b> stats follow the weapon, not the job: swords, axes, blunts, spears, polearms, wands/staves swung → STR / DEX; bows, crossbows → DEX / STR; daggers, claws → LUK / STR + DEX.")}</li>
+        <li>${tr("<b>AP</b> = Attack Power, chỉ có khi đang bật buff hoặc uống thuốc (Rage, Warrior Potion…). Nó cộng ở đây, không cộng vào W.ATK.", "<b>AP</b> = Attack Power, which you only have while a buff or potion is on (Rage, Warrior Potion…). It is added here, not to W.ATK.")}</li>
         <li>${tr("Mỗi hit gồm <b>2 lần roll độc lập</b>: một trong khoảng 0.8–1.0, một cho mastery. Vì vậy damage dồn về giữa, không chia đều từ min tới max.", "Each hit is <b>two independent rolls</b>: one in 0.8–1.0 and one for mastery. So damage bunches toward the middle instead of spreading evenly from min to max.")}</li>
         <li>${tr("Đánh cận bằng vũ khí tầm xa (quái áp sát, Power Knockback): W = 1.0 và mẫu số 300 thay cho 100.", "Ranged weapons hitting up close (monster on top of you, Power Knockback): W = 1.0 and divisor 300 instead of 100.")}</li>
         <li>${tr("Dải <b>ATTACK</b> trong bảng nhân vật = MIN–MAX của đánh thường, làm tròn xuống. Đã khớp đúng với game: 637–815 (DEX 312, STR 40, W.ATK 83, nỏ W = 2.7) và 585–747 (DEX 304, W = 2.5 trước 9/12).", "The <b>ATTACK</b> range in the stat window = basic attack MIN–MAX, rounded down. It matches the game exactly: 637–815 (DEX 312, STR 40, W.ATK 83, crossbow W = 2.7) and 585–747 (DEX 304, W = 2.5 before Dec 9).")}</li>

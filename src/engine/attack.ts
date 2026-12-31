@@ -80,6 +80,14 @@ export function resolveAction(char: CharacterInput, rs: Ruleset, spec: AttackSpe
   return { action: hasAction(rs, char.weapon, "stab") ? "stab" : "swing", warnings };
 }
 
+/** Why this attack cannot be made with this weapon; null when it can. */
+function weaponProblem(char: CharacterInput, rs: Ruleset, spec: AttackSpec): Text | null {
+  if (spec.skill?.kind === "magic" || hasAction(rs, char.weapon, resolveAction(char, rs, spec).action)) return null;
+  const weapon = rs.weapons[char.weapon].label;
+  const name = spec.skill?.name;
+  return T(`${name ?? "Đánh thường"} không dùng được với ${weapon}.`, `${name ?? "The basic attack"} cannot be used with ${weapon}.`);
+}
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -232,6 +240,7 @@ export function hitModel(char: CharacterInput, monster: MonsterInput, rs: Rulese
   const ov = resolveOverride(rs, spec.skill);
   if (ov.unsupported) return null;
   if (char.totalWatk <= 0 && spec.skill?.kind !== "magic") return null;
+  if (weaponProblem(char, rs, spec)) return null;
   const built = build(char, monster, rs, spec, 0, rs.constants.pierceFalloff[0]!.value);
   return "vi" in built ? null : built.model;
 }
@@ -240,6 +249,8 @@ export function computeAttack(char: CharacterInput, monster: MonsterInput, rs: R
   const ov = resolveOverride(rs, spec.skill);
   if (ov.unsupported) return { ok: false, reason: ov.unsupported };
   if (char.totalWatk <= 0 && spec.skill?.kind !== "magic") return { ok: false, reason: T("W.ATK phải lớn hơn 0.", "W.ATK must be above 0.") };
+  const problem = weaponProblem(char, rs, spec);
+  if (problem) return { ok: false, reason: problem };
 
   const { action, warnings } = spec.skill?.kind === "magic"
     ? { action: "magic" as const, warnings: [] as Text[] }

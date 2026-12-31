@@ -1,10 +1,11 @@
 import "./style.css";
 import { loadData, type GameData } from "./data";
 import { applyDocumentLang, getLang, onLangChange, setLang, tr, type Lang } from "./i18n";
-import { onStateChange, renderCalc } from "./ui/calc";
+import { onStateChange, renderCalc, repairBuild } from "./ui/calc";
 import { $, esc, initTooltips, timeAgo } from "./ui/dom";
 import { renderFormulas } from "./ui/formulas";
 import { renderMonsters } from "./ui/monsters";
+import { initPaint, paint, rerenderSoon } from "./ui/paint";
 import { renderPatches } from "./ui/patches";
 import { onPlanChange, renderPlanner } from "./ui/planner";
 import { onPricesChange, setMarket } from "./ui/prices";
@@ -34,11 +35,16 @@ const fromHash = location.hash.slice(1) as Tab;
 const lastTab = view().tab as Tab | undefined;
 let tab: Tab = TAB_KEYS.includes(fromHash) ? fromHash : lastTab && TAB_KEYS.includes(lastTab) ? lastTab : "home";
 
+let tabsHtml = "";
 function renderChrome(): void {
-  $("#tabs").innerHTML = TAB_KEYS.map((k) => `<button type="button" role="tab" class="tab" id="tab-${k}" data-tab="${k}"
+  const tabs = TAB_KEYS.map((k) => `<button type="button" role="tab" class="tab" id="tab-${k}" data-tab="${k}"
     aria-selected="${k === tab}" aria-controls="main" tabindex="${k === tab ? 0 : -1}">${esc(tabLabel(k))}</button>`).join("");
+  if (tabs !== tabsHtml) {
+    tabsHtml = tabs;
+    paint($("#tabs"), tabs);
+    document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   $("#main").setAttribute("aria-labelledby", `tab-${tab}`);
-  document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.querySelectorAll<HTMLButtonElement>("#lang button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === getLang())));
   $("#footer").textContent = tr(
     "Trang cá nhân, phi thương mại, không liên quan tới Nexon. Dữ liệu: OSMS Data Explorer (CC BY 4.0). Giá chợ: maplestory-classic.com. Công thức: MeowDB/NiaDB. MapleStory © Nexon.",
@@ -53,10 +59,15 @@ function renderChrome(): void {
   } else $("#freshness").textContent = tr("Đang tải dữ liệu…", "Loading data…");
 }
 
+let shown: Tab | null = null; // the tab #main holds right now
+let edited = false; // an edit has not been drawn yet
 function render(): void {
   renderChrome();
   if (!data) return;
   const main = $("#main");
+  if (shown !== tab) main.replaceChildren(); // another tab starts from scratch
+  shown = tab;
+  edited = false;
   try {
     if (tab === "home") renderHome(main, data, (t) => go(t));
     else if (tab === "about") renderAbout(main, data, () => go("sources"));
@@ -79,6 +90,13 @@ function refresh(): void {
   window.scrollTo({ top: y, behavior: "instant" });
 }
 
+const refreshEdited = () => { if (edited) refresh(); };
+/** Show an edit once the click or key press behind it is done (unless a tab change drew it first). */
+function refreshSoon(): void {
+  edited = true;
+  rerenderSoon(refreshEdited);
+}
+
 function go(t: Tab, focusTab = false): void {
   tab = t;
   saveView({ tab: t });
@@ -91,6 +109,7 @@ function go(t: Tab, focusTab = false): void {
 async function start(): Promise<void> {
   applyDocumentLang();
   initTooltips();
+  initPaint();
   renderChrome();
   $("#tabs").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-tab]");
@@ -115,6 +134,7 @@ async function start(): Promise<void> {
   try {
     data = await loadData(bootProgress);
     setMarket(data.market);
+    repairBuild(data);
   } catch (e) {
     bootFailed((e as Error).message);
     $("#main").innerHTML = `<div class="notice bad"><span class="ic">!</span><div><p>${esc((e as Error).message)}</p>
@@ -125,9 +145,9 @@ async function start(): Promise<void> {
     .then((r) => (r.ok ? r.json() : null))
     .then((st: { checkedAt?: string } | null) => { if (st?.checkedAt) { checkedAt = st.checkedAt; renderChrome(); } })
     .catch(() => { /* status.json is optional */ });
-  onStateChange(() => { if (tab === "calc" || tab === "planner") refresh(); });
-  onPlanChange(() => { if (tab === "planner") refresh(); });
-  onPricesChange(() => { if (tab === "planner") refresh(); });
+  onStateChange(() => { if (tab === "calc" || tab === "planner") refreshSoon(); });
+  onPlanChange(() => { if (tab === "planner") refreshSoon(); });
+  onPricesChange(() => { if (tab === "planner") refreshSoon(); });
   window.addEventListener("hashchange", () => {
     const h = location.hash.slice(1) as Tab;
     if (TAB_KEYS.includes(h) && h !== tab) { tab = h; saveView({ tab: h }); render(); }

@@ -8,6 +8,21 @@ export interface Monster {
   elements: Record<string, "Weak" | "Strong" | "Immune">; icon: string | null; img?: string | null; maps: string[]; duplicateName: boolean;
 }
 
+/**
+ * Monsters you do not meet on an ordinary map: copies made for party quests and
+ * special maps, summoned bosses, event and test monsters. In the client they sit
+ * at id 800000 and up; a special-map copy of a field boss follows the original.
+ */
+export function specialMonsterIds(monsters: Pick<Monster, "id" | "name">[]): Set<number> {
+  const special = new Set<number>();
+  const names = new Set<string>();
+  for (const m of [...monsters].sort((a, b) => a.id - b.id)) {
+    if (m.id >= 800000 || names.has(m.name)) special.add(m.id);
+    names.add(m.name);
+  }
+  return special;
+}
+
 export interface SkillData extends SkillInfo {
   jobTier: string | null; mechanics: string | null; passive: boolean; maxLevel: number;
   attack: boolean; icon: string | null; img?: string | null;

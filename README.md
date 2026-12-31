@@ -14,6 +14,7 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 | `src/engine/killchance.ts` | Xác suất hạ quái trong N lần: cộng dồn chính xác phân bố damage từng hit (2 lần roll, crit riêng từng hit) |
 | `src/engine/planner.ts` | Kế hoạch sớ: đổi chỉ số ra W.ATK theo mốc, quy hoạch động theo slot (sớ trượt vẫn mất slot), 3 cách đập, mô phỏng chi phí |
 | `src/ui/` | Giao diện: Tính damage, Kế hoạch sớ, Quái, Công thức, Patch notes, Nguồn |
+| `src/ui/paint.ts` | Vẽ lại tab sau mỗi lần sửa số mà không làm mất ô đang gõ hay cú bấm đang dở |
 | `src/i18n.ts` | Tiếng Việt / tiếng Anh: mọi chữ viết dạng `tr(vi, en)` ngay chỗ dùng |
 | `src/prices.json` | Giá sớ mặc định (nhập tay, 2 nguồn). Sửa trên web rồi bấm "Copy JSON giá" để cập nhật file này |
 | `scripts/sync-osms.mjs` | Đồng bộ dữ liệu OSMS: chỉ tải file đổi sha256, kiểm tra, rồi mới ghi (fail-closed) |

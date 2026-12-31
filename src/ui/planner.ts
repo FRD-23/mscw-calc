@@ -10,7 +10,8 @@ import {
 import type { GameData, ScrollData } from "../data";
 import { tr } from "../i18n";
 import { buildReady, currentMonster, currentSkill, currentSpec, missingFields, monsterFacts, monsterOptions, setState, state, toCharacter, toMonster } from "./calc";
-import { compact, esc, iconOf, meso, n0, n1, prob, shortDate, storage, timeAgo } from "./dom";
+import { $, compact, esc, iconOf, meso, n0, n1, prob, shortDate, storage, timeAgo } from "./dom";
+import { on, paint, rerenderSoon } from "./paint";
 import { exportPrices, getMarket, getPrices, MARKET_SOURCE, marketItem, resetPrices, setPrice, SOURCE_IDS, SOURCES, staleValue } from "./prices";
 
 type SlotKey = "glove" | "cape" | "overall" | "earring" | "weapon";
@@ -113,6 +114,21 @@ function buildItems(req: Requirement, c: CharacterInput, scrolls: ScrollData[]):
   return { items, missing };
 }
 
+/** "Skill → monster" card on top of the results; `extra` goes under the monster's facts. */
+function targetCard(data: GameData, extra: string): string {
+  const monster = currentMonster(data);
+  const skill = currentSkill(data);
+  return `
+      <div class="card">
+        <div class="target">
+          ${iconOf(monster, 56, "mob")}
+          <div><h2>${skill ? iconOf(skill, 24, "inline") : ""}${esc(skill?.name ?? tr("Đánh thường", "Basic attack"))} <span class="muted" aria-hidden="true">→</span> ${esc(monster.name)}</h2>
+          <div class="facts">${monsterFacts(monster)}</div></div>
+        </div>
+        ${extra}
+      </div>`;
+}
+
 function compute(data: GameData): Computed | string {
   const t0 = performance.now();
   const rs = getRuleset(state.ruleset);
@@ -164,15 +180,18 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
     root.querySelector("#to-calc")?.addEventListener("click", goCalc);
     return;
   }
-  const monster = currentMonster(data);
   const skill = currentSkill(data);
   const c = toCharacter(data);
   const magic = skill?.kind === "magic";
   const axis = magic ? "M.ATK" : "W.ATK";
 
-  root.innerHTML = `
-  <div class="layout">
-    <aside class="card" aria-label="${esc(tr("Mục tiêu và slot", "Goal and slots"))}">
+  if (!root.querySelector("#pl-form")) {
+    root.innerHTML = `<div class="layout"><aside class="card" id="pl-form"></aside><div class="stack" id="pl-results">${
+      targetCard(data, `<output class="hint" style="display:block;margin-top:12px">${tr("Đang tính kế hoạch…", "Working out the plan…")}</output>`)}</div></div>`;
+  }
+  const form = $("#pl-form", root);
+  form.setAttribute("aria-label", tr("Mục tiêu và slot", "Goal and slots"));
+  paint(form, `
       <div class="form-group">
         <div class="eyebrow">${tr("Mục tiêu", "Goal")}</div>
         <label class="field"><span>${tr("Quái", "Monster")}</span><select id="pl-mob">${monsterOptions(data)}</select></label>
@@ -202,67 +221,64 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
         <div class="eyebrow">NPC</div>
         <label class="check"><input type="checkbox" id="pl-npc" ${plan.npc ? "checked" : ""}> ${tr("Tôi mua được sớ Lesser ở NPC", "I can buy Lesser scrolls from NPCs")}</label>
         <p class="hint">${tr("Flint (Henesys) và Ben (Kerning) bán bản không giao dịch được của sớ Lesser găng, áo overall, bông tai crit dmg, cần đủ hạng công dân. Giá mặc định 40k–100k (nguồn lệch nhau), sửa ở bảng giá.", "Flint (Henesys) and Ben (Kerning) sell untradeable copies of the Lesser glove, overall and earring crit-damage scrolls to players with enough citizenship rank. Default 40k–100k (sources disagree); edit in the price table.")}</p>
-      </div>
-    </aside>
-    <div class="stack" id="pl-results">
-      <div class="card">
-        <div class="target">
-          ${iconOf(monster, 56, "mob")}
-          <div><h2>${skill ? iconOf(skill, 24, "inline") : ""}${esc(skill?.name ?? tr("Đánh thường", "Basic attack"))} <span class="muted" aria-hidden="true">→</span> ${esc(monster.name)}</h2>
-          <div class="facts">${monsterFacts(monster)}</div></div>
-        </div>
-        <output id="pl-busy" class="hint" style="display:block;margin-top:12px">${tr("Đang tính kế hoạch…", "Working out the plan…")}</output>
-      </div>
-    </div>
-  </div>`;
+      </div>`);
 
   // ---- inputs
-  root.querySelector<HTMLSelectElement>("#pl-mob")!.addEventListener("change", (e) => setState({ monsterId: Number((e.target as HTMLSelectElement).value) }));
-  root.querySelector("#pl-edit")!.addEventListener("click", goCalc);
-  root.querySelector<HTMLInputElement>("#pl-casts")!.addEventListener("change", (e) => {
+  on($("#pl-mob", form), "change", (e) => setState({ monsterId: Number((e.target as HTMLSelectElement).value) }));
+  on($("#pl-edit", form), "click", goCalc);
+  on($("#pl-casts", form), "change", (e) => {
     const v = (e.target as HTMLInputElement).value;
     setPlan({ casts: v === "" ? null : Math.max(1, Math.floor(Number(v))) });
   });
-  root.querySelectorAll<HTMLButtonElement>("[data-conf]").forEach((b) => b.addEventListener("click", () => setPlan({ conf: Number(b.dataset.conf) })));
-  root.querySelectorAll<HTMLInputElement>("[data-slot]").forEach((inp) => inp.addEventListener("change", () => {
+  form.querySelectorAll<HTMLButtonElement>("[data-conf]").forEach((b) => on(b, "click", () => setPlan({ conf: Number(b.dataset.conf) })));
+  form.querySelectorAll<HTMLInputElement>("[data-slot]").forEach((inp) => on(inp, "change", () => {
     setPlan({ slots: { ...plan.slots, [inp.dataset.slot as SlotKey]: Math.max(0, Math.floor(Number(inp.value) || 0)) } });
   }));
-  const budgetInput = root.querySelector<HTMLInputElement>("#pl-budget")!;
-  budgetInput.addEventListener("input", () => {
+  const budgetInput = $("#pl-budget", form) as HTMLInputElement;
+  on(budgetInput, "input", () => {
     const v = parseMeso(budgetInput.value);
-    root.querySelector("#pl-budget-read")!.textContent = budgetInput.value.trim() === "" ? tr("không giới hạn", "no limit")
+    $("#pl-budget-read", form).textContent = budgetInput.value.trim() === "" ? tr("không giới hạn", "no limit")
       : v === null ? tr("chưa hiểu số này", "cannot read this number") : `= ${n0(v)} meso`;
   });
-  budgetInput.addEventListener("change", () => {
+  on(budgetInput, "change", () => {
     if (budgetInput.value.trim() === "") { setPlan({ budget: null }); return; }
     const v = parseMeso(budgetInput.value);
     if (v !== null) setPlan({ budget: v > 0 ? v : null });
   });
-  root.querySelector<HTMLInputElement>("#pl-npc")!.addEventListener("change", (e) => setPlan({ npc: (e.target as HTMLInputElement).checked }));
-  root.querySelectorAll<HTMLButtonElement>("[data-budget]").forEach((b) => b.addEventListener("click", () => {
+  on($("#pl-npc", form), "change", (e) => setPlan({ npc: (e.target as HTMLInputElement).checked }));
+  form.querySelectorAll<HTMLButtonElement>("[data-budget]").forEach((b) => on(b, "click", () => {
     const v = Number(b.dataset.budget);
     setPlan({ budget: v > 0 ? v : null });
   }));
 
-  // ---- results (computed after the first paint; cached per input)
-  const out = root.querySelector<HTMLElement>("#pl-results")!;
+  // ---- results: cached per input, else worked out after this paint. Until
+  // then the previous results stay on screen, dimmed.
+  const out = $("#pl-results", root);
   const key = cacheKey(data);
   const draw = () => {
-    if (!cache || cache.key !== key) cache = { key, value: compute(data) };
-    const v = cache.value;
-    if (typeof v === "string") {
-      out.querySelector("#pl-busy")!.outerHTML = `<div class="notice warn" style="margin-top:12px"><span class="ic">!</span><p>${esc(v)}</p></div>`;
-      return;
+    if (!out.isConnected || key !== cacheKey(data)) return; // left the tab, or a newer edit comes next
+    if (!cache || cache.key !== key) {
+      let value: Computed | string;
+      try { value = compute(data); } catch (e) {
+        console.error(e);
+        value = `${tr("Không tính được kế hoạch", "Cannot work out a plan")}: ${(e as Error).message}`;
+      }
+      cache = { key, value };
     }
-    renderResults(out, data, v, c, axis);
+    const v = cache.value;
+    out.removeAttribute("aria-busy");
+    if (typeof v === "string") paint(out, targetCard(data, `<div class="notice warn" style="margin-top:12px"><span class="ic">!</span><p>${esc(v)}</p></div>`));
+    else renderResults(out, data, v, c, axis);
   };
   if (cache && cache.key === key) draw();
-  else setTimeout(draw, 16);
+  else {
+    out.setAttribute("aria-busy", "true");
+    setTimeout(() => rerenderSoon(draw), 16);
+  }
 }
 
 function renderResults(out: HTMLElement, data: GameData, v: Computed, c: CharacterInput, axis: string): void {
   const { req, result } = v;
-  const head = out.firstElementChild!.outerHTML.replace(/<output id="pl-busy"[\s\S]*?<\/output>/, "");
   const castWord = (n: number) => tr(`${n} lần`, n === 1 ? "1 cast" : `${n} casts`);
   const primary = axis === "M.ATK" ? "INT" : getRuleset(state.ruleset).weapons[c.weapon].primary;
   const wPrimary = req.weights[`inc${primary}` as GainKey] ?? 0;
@@ -300,7 +316,7 @@ function renderResults(out: HTMLElement, data: GameData, v: Computed, c: Charact
   }
 
   if (already || !Number.isFinite(req.need)) {
-    out.innerHTML = head.replace(/<\/div>\s*$/, `${kpis}</div>`) + milestonesCard(v, axis) + pricesCard(data, v, axis) + notesCard(v);
+    paint(out, targetCard(data, kpis) + milestonesCard(v, axis) + pricesCard(data, v, axis) + notesCard(v));
     wire(out, data);
     return;
   }
@@ -380,9 +396,9 @@ function renderResults(out: HTMLElement, data: GameData, v: Computed, c: Charact
       </div>`;
   }
 
-  out.innerHTML = head.replace(/<\/div>\s*$/, `${kpis}</div>`)
+  paint(out, targetCard(data, kpis)
     + missingNotice(v)
-    + hard + stratCard + planCard + (chosen ? curveCard(chosen) : "") + milestonesCard(v, axis) + pricesCard(data, v, axis) + notesCard(v);
+    + hard + stratCard + planCard + (chosen ? curveCard(chosen) : "") + milestonesCard(v, axis) + pricesCard(data, v, axis) + notesCard(v));
   wire(out, data);
 }
 
@@ -582,24 +598,24 @@ function notesCard(v: Computed): string {
 }
 
 function wire(out: HTMLElement, data: GameData): void {
-  out.querySelectorAll<HTMLButtonElement>("[data-strat]").forEach((b) => b.addEventListener("click", () => setPlan({ strategy: b.dataset.strat as Strategy["key"] })));
+  out.querySelectorAll<HTMLButtonElement>("[data-strat]").forEach((b) => on(b, "click", () => setPlan({ strategy: b.dataset.strat as Strategy["key"] })));
   out.querySelectorAll<HTMLTableRowElement>("tr[data-casts]").forEach((tr_) => {
     const pick = () => setPlan({ casts: Number(tr_.dataset.casts) });
-    tr_.addEventListener("click", pick);
-    tr_.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    on(tr_, "click", pick);
+    on(tr_, "keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
   });
-  out.querySelectorAll<HTMLInputElement>("input.price").forEach((inp) => inp.addEventListener("change", () => {
+  out.querySelectorAll<HTMLInputElement>("input.price").forEach((inp) => on(inp, "change", () => {
     const v = inp.value === "" ? null : Math.max(0, Number(inp.value));
     setPrice(Number(inp.dataset.scroll), inp.dataset.src!, v);
   }));
-  out.querySelector("#copy-prices")?.addEventListener("click", async () => {
+  on(out.querySelector("#copy-prices"), "click", async () => {
     const msg = out.querySelector("#price-msg");
     try {
       await navigator.clipboard.writeText(exportPrices());
       if (msg) msg.textContent = tr("Đã copy. Dán vào src/prices.json để lưu cho mọi người.", "Copied. Paste into src/prices.json to share with everyone.");
     } catch { if (msg) msg.textContent = tr("Trình duyệt không cho copy.", "The browser blocked copying."); }
   });
-  out.querySelector("#reset-prices")?.addEventListener("click", () => resetPrices());
+  on(out.querySelector("#reset-prices"), "click", () => resetPrices());
   out.querySelectorAll<HTMLAnchorElement>("[data-goto]").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     out.querySelector(`#${a.dataset.goto}`)?.scrollIntoView({ behavior: "smooth" });

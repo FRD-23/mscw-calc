@@ -10,10 +10,11 @@ function meanCasts(model: HitModel, hp: number): number {
   }
   return mean;
 }
-import type { GameData, Monster } from "../data";
+import { specialMonsterIds, type GameData, type Monster } from "../data";
 import { tr } from "../i18n";
 import { buildReady, currentSkill, currentSpec, setState, state, toCharacter, toMonster } from "./calc";
 import { esc, iconOf, n0, n1 } from "./dom";
+import { on, paint, rerenderSoon } from "./paint";
 import { saveView, view } from "./view";
 
 type SortKey = "level" | "hp" | "exp" | "expPerCast" | "casts" | "name";
@@ -38,6 +39,8 @@ let castsCache: { key: string; map: Map<number, { c90: number; mean: number } | 
 
 export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () => void): void {
   saveView({ monsters: { query, minLv, maxLv, sortKey, sortDir, hideBoss, region, weak, maxCasts, hideVariants, undead: undeadOnly } });
+  const needle = query.trim().toLowerCase().replace(/\s+/g, " ");
+  const special = specialMonsterIds(data.monsters);
   const regions = [...new Set(data.monsters.filter((m) => m.hp > 0).flatMap((m) => m.maps.map(regionOf)))].sort();
   const myLevel = state.level ?? null;
   const rs = getRuleset(state.ruleset);
@@ -53,10 +56,10 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
     .filter((m) => m.hp > 0)
     .filter((m) => !hideBoss || !m.isBoss)
     .filter((m) => m.level >= minLv && m.level <= maxLv)
-    .filter((m) => !query || m.name.toLowerCase().includes(query) || m.maps.some((x) => x.toLowerCase().includes(query)))
+    .filter((m) => !needle || m.name.toLowerCase().includes(needle) || m.maps.some((x) => x.toLowerCase().includes(needle)))
     .filter((m) => !region || m.maps.some((x) => regionOf(x) === region))
     .filter((m) => !weak.length || weak.some((e) => m.elements[e] === "Weak"))
-    .filter((m) => !hideVariants || !m.duplicateName)
+    .filter((m) => !hideVariants || !special.has(m.id))
     .filter((m) => !undeadOnly || m.undead)
     .map((m) => {
       const mob = toMonster(m);
@@ -72,7 +75,7 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
       return { m, casts: r.ok ? r.main.castsToKill : null, casts90: k?.c90 ?? null, meanCasts: k?.mean ?? null, expPerCast: k ? m.exp / k.mean : null };
     })
     .filter((x) => !maxCasts || !ready || (x.casts90 !== null && x.casts90 <= maxCasts));
-  const filtersOn = [query, region, weak.length, maxCasts, hideBoss, hideVariants, undeadOnly, minLv > 1, maxLv < 200].filter(Boolean).length;
+  const filtersOn = [needle, region, weak.length, maxCasts, hideBoss, hideVariants, undeadOnly, minLv > 1, maxLv < 200].filter(Boolean).length;
 
   const sorters: Record<SortKey, (a: (typeof rows)[number], b: (typeof rows)[number]) => number> = {
     level: (a, b) => a.m.level - b.m.level,
@@ -90,7 +93,7 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
     return `<th scope="col"${num ? ' class="num"' : ""}${on ? ` aria-sort="${sortDir === 1 ? "ascending" : "descending"}"` : ""}><button type="button" class="sort" data-sort="${key}">${label}<span aria-hidden="true">${on ? (sortDir === 1 ? "▲" : "▼") : ""}</span></button></th>`;
   };
 
-  root.innerHTML = `
+  paint(root, `
   <div class="card">
     <div class="card-head"><div><h2>${tr("Quái", "Monsters")}</h2>
       <p class="desc">${tr(`Cột "Số lần" tính bằng <b>${esc(skill?.name ?? "đánh thường")}</b> với build hiện tại: số lần dùng để hạ 9/10 lần (nhanh nhất – chắc chắn). Cột "EXP / lần đánh" = EXP chia số lần đánh trung bình để hạ: số càng cao thì luyện con đó càng nhanh với build này. Bấm một con để mở trong tab Tính damage.`, `The "Casts" column uses <b>${esc(skill?.name ?? "basic attack")}</b> with your current build: casts that kill 9 times in 10 (best – always). "EXP / cast" = EXP divided by the average casts per kill: the higher, the faster you level on it with this build. Click a monster to open it in the Damage tab.`)}</p></div></div>
@@ -115,7 +118,7 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
       <tbody>
       ${rows.map(({ m, casts, casts90, meanCasts: mc, expPerCast }) => `
         <tr data-id="${m.id}" class="${m.id === state.monsterId ? "sel" : ""}" tabindex="0">
-          <td class="name"><span class="namecell">${iconOf(m, 32)}<span>${esc(m.name)}${m.isBoss ? ` <span class="tag warn">Boss</span>` : ""}${m.duplicateName ? ` <span class="tag" data-tip="${esc(tr("Cùng tên với quái khác (thường là bản trong PQ/map đặc biệt)", "Same name as another monster (usually a PQ or special-map version)"))}">${tr("bản khác", "variant")}</span>` : ""}</span></span></td>
+          <td class="name"><span class="namecell">${iconOf(m, 32)}<span>${esc(m.name)}${m.isBoss ? ` <span class="tag warn">Boss</span>` : ""}${special.has(m.id) ? ` <span class="tag" data-tip="${esc(tr("Không gặp ở map thường: bản trong PQ hoặc map đặc biệt, boss được triệu hồi, quái sự kiện hoặc quái thử", "Not met on ordinary maps: a party-quest or special-map copy, a summoned boss, an event or a test monster"))}">${tr("đặc biệt", "special")}</span>` : ""}</span></span></td>
           <td class="num">${m.level}</td><td class="num">${n0(m.hp)}</td><td class="num">${m.wdef}</td><td class="num">${m.mdef}</td><td class="num">${m.eva}</td><td class="num">${n0(m.exp)}</td><td class="num">${expPerCast !== null && mc !== null ? `<span data-tip="${esc(tr(`${n0(m.exp)} EXP ÷ trung bình ${n1(mc)} lần đánh để hạ`, `${n0(m.exp)} EXP ÷ ${n1(mc)} casts per kill on average`))}" tabindex="0">${n1(expPerCast)}</span>` : "–"}</td>
           <td>${Object.entries(m.elements).map(([k, v]) => `<span class="el ${v.toLowerCase()}">${esc(k)}</span>`).join(" ")}</td>
           <td class="num">${casts ? `<b>${casts90 ?? "–"}</b> <span class="muted">(${casts.best}–${casts.worst})</span>` : "–"}</td>
@@ -124,52 +127,45 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
       </tbody>
       <caption>${tr(`${rows.length} quái. Dữ liệu từ file game (OSMS). Drop rate nằm ở server nên không có.`, `${rows.length} monsters. Data from the game files (OSMS). Drop rates live on the server, so they are not here.`)}</caption>
     </table></div>
-  </div>`;
+  </div>`);
 
-  const rerender = () => renderMonsters(root, data, goToCalc);
-  root.querySelector("#to-calc")?.addEventListener("click", goToCalc);
-  root.querySelector<HTMLInputElement>("#q")!.addEventListener("input", (e) => {
-    query = (e.target as HTMLInputElement).value.trim().toLowerCase();
-    const pos = (e.target as HTMLInputElement).selectionStart;
-    rerender();
-    const q = root.querySelector<HTMLInputElement>("#q")!;
-    q.focus();
-    q.setSelectionRange(pos, pos);
-  });
-  root.querySelector<HTMLInputElement>("#minLv")!.addEventListener("change", (e) => { minLv = Number((e.target as HTMLInputElement).value) || 1; rerender(); });
-  root.querySelector<HTMLInputElement>("#maxLv")!.addEventListener("change", (e) => { maxLv = Number((e.target as HTMLInputElement).value) || 200; rerender(); });
-  root.querySelector<HTMLInputElement>("#hideBoss")!.addEventListener("change", (e) => { hideBoss = (e.target as HTMLInputElement).checked; rerender(); });
-  root.querySelector<HTMLInputElement>("#hideVariants")!.addEventListener("change", (e) => { hideVariants = (e.target as HTMLInputElement).checked; rerender(); });
-  root.querySelector<HTMLInputElement>("#undead")!.addEventListener("change", (e) => { undeadOnly = (e.target as HTMLInputElement).checked; rerender(); });
-  root.querySelector<HTMLSelectElement>("#region")!.addEventListener("change", (e) => { region = (e.target as HTMLSelectElement).value; rerender(); });
-  root.querySelector<HTMLInputElement>("#maxCasts")!.addEventListener("change", (e) => { const v = Number((e.target as HTMLInputElement).value); maxCasts = v > 0 ? v : null; rerender(); });
-  root.querySelectorAll<HTMLButtonElement>("[data-weak]").forEach((b) => b.addEventListener("click", () => {
+  // the click that ends an edit can also leave this tab: draw only while it is still open
+  const redraw = () => { if (root.querySelector("#q")) renderMonsters(root, data, goToCalc); };
+  const rerender = () => rerenderSoon(redraw);
+  on(root.querySelector("#to-calc"), "click", goToCalc);
+  on(root.querySelector("#q"), "input", (e) => { query = (e.target as HTMLInputElement).value; rerender(); });
+  on(root.querySelector("#minLv"), "change", (e) => { minLv = Number((e.target as HTMLInputElement).value) || 1; rerender(); });
+  on(root.querySelector("#maxLv"), "change", (e) => { maxLv = Number((e.target as HTMLInputElement).value) || 200; rerender(); });
+  on(root.querySelector("#hideBoss"), "change", (e) => { hideBoss = (e.target as HTMLInputElement).checked; rerender(); });
+  on(root.querySelector("#hideVariants"), "change", (e) => { hideVariants = (e.target as HTMLInputElement).checked; rerender(); });
+  on(root.querySelector("#undead"), "change", (e) => { undeadOnly = (e.target as HTMLInputElement).checked; rerender(); });
+  on(root.querySelector("#region"), "change", (e) => { region = (e.target as HTMLSelectElement).value; rerender(); });
+  on(root.querySelector("#maxCasts"), "change", (e) => { const v = Number((e.target as HTMLInputElement).value); maxCasts = v > 0 ? v : null; rerender(); });
+  root.querySelectorAll<HTMLButtonElement>("[data-weak]").forEach((b) => on(b, "click", () => {
     const el = b.dataset.weak!;
     weak = weak.includes(el) ? weak.filter((x) => x !== el) : [...weak, el];
     rerender();
-    root.querySelector<HTMLButtonElement>(`[data-weak="${el}"]`)?.focus();
   }));
-  root.querySelector("#near-me")?.addEventListener("click", () => {
+  on(root.querySelector("#near-me"), "click", () => {
     if (!myLevel) return;
     const on = minLv === Math.max(1, myLevel - 10) && maxLv === myLevel + 3;
     [minLv, maxLv] = on ? [1, 200] : [Math.max(1, myLevel - 10), myLevel + 3];
     rerender();
   });
-  root.querySelector("#clear-filters")?.addEventListener("click", () => {
+  on(root.querySelector("#clear-filters"), "click", () => {
     query = ""; region = ""; weak = []; maxCasts = null; hideBoss = false; hideVariants = false; undeadOnly = false; minLv = 1; maxLv = 200;
     rerender();
   });
-  root.querySelectorAll<HTMLButtonElement>("button.sort").forEach((b) => b.addEventListener("click", () => {
+  root.querySelectorAll<HTMLButtonElement>("button.sort").forEach((b) => on(b, "click", () => {
     const k = b.dataset.sort as SortKey;
     if (k === sortKey) sortDir = sortDir === 1 ? -1 : 1;
     else { sortKey = k; sortDir = k === "exp" || k === "expPerCast" ? -1 : 1; }
     rerender();
-    root.querySelector<HTMLButtonElement>(`button.sort[data-sort="${k}"]`)?.focus();
   }));
   root.querySelectorAll<HTMLTableRowElement>("tbody tr").forEach((row) => {
     const open = () => { setState({ monsterId: Number(row.dataset.id) }); goToCalc(); };
-    row.addEventListener("click", open);
-    row.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open(); } });
+    on(row, "click", open);
+    on(row, "keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open(); } });
   });
 }
 

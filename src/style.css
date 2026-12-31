@@ -285,6 +285,9 @@ input.price.stale::placeholder { color: var(--ink-3, var(--ink-2)); text-decorat
 .target .facts b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .whatif { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
 
+/* ---- planner: old numbers stay readable but dimmed while new ones are worked out */
+#pl-results[aria-busy=true] > * + *, #pl-results[aria-busy=true] .kpis { opacity: 0.5; }
+
 /* ---- monsters ---------------------------------------------------------------- */
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
 .toolbar .field { flex: 0 1 auto; }

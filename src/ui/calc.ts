@@ -4,10 +4,11 @@ import {
   type Action, type AttackNumbers, type AttackSpec, type CharacterInput, type MonsterInput, type Ruleset, type Upgrade, type WeaponType,
 } from "../engine";
 import { buffSkillDefs, buffTotals, skillBuffAt, toggleItem, type BuffTotals } from "../buffs";
-import { attackSkillsFor, findMasterySkill, JOBS, masteryLevelFor, type JobDef } from "../classes";
+import { attackSkillsFor, findMasterySkill, JOBS, mainSpell, masteryLevelFor, skillFitsWeapon, type JobDef } from "../classes";
 import type { Ammo, GameData, Monster, SkillData } from "../data";
 import { tr, tx } from "../i18n";
 import { $, delta, esc, iconOf, n0, n1, n2, pct, prob, signed, storage } from "./dom";
+import { on, paint } from "./paint";
 
 export interface BuildState {
   ruleset: string;
@@ -44,39 +45,64 @@ const KEY = "mscw-calc.build.v1";
 export let state: BuildState = storage.get(KEY, DEFAULT);
 const listeners: Array<() => void> = [];
 export function onStateChange(fn: () => void): void { listeners.push(fn); }
+const notify = () => listeners.forEach((f) => f());
 export function setState(patch: Partial<BuildState>): void {
   state = { ...state, ...patch };
   storage.set(KEY, state);
-  listeners.forEach((f) => f());
+  notify();
 }
 
 export function currentJob(): JobDef {
   return JOBS.find((j) => j.id === state.jobId) ?? JOBS[0]!;
 }
 
+/** What a job attacks with until the reader picks something: a spell for mages, else the basic attack. */
+function startingAttack(job: JobDef, data: GameData): Pick<BuildState, "skillId" | "skillLevel"> {
+  const spell = mainSpell(job, data.skills);
+  return { skillId: spell?.id ?? 0, skillLevel: spell?.levels.length ?? 1 };
+}
+
 /** Clear the numbers but keep the job, weapon, patch and monster (for a class change). */
-export function resetStats(): void {
+export function resetStats(data: GameData): void {
   setState({
     level: null, STR: 4, DEX: 4, INT: 4, LUK: 4, watk: null, matk: null, masterySkillLevel: 0,
     critRate: null, critDamage: null, observedMin: null, observedMax: null,
-    skillId: 0, skillLevel: 1, buffs: {}, items: [], ammoId: 0, apLeft: null,
+    ...(jobChosen() ? startingAttack(currentJob(), data) : { skillId: 0, skillLevel: 1 }), buffs: {}, items: [], ammoId: 0, apLeft: null,
   });
 }
 
+/**
+ * Builds saved by an older version can hold an attack that never computes: a
+ * skill the weapon cannot use, or a mage on the basic attack without W.ATK.
+ */
+export function repairBuild(data: GameData): void {
+  if (!jobChosen()) return;
+  const stuck = state.skillId ? !currentSkill(data) : isMagicJob() && !state.watk;
+  if (stuck) setState(startingAttack(currentJob(), data));
+}
+
 let branchChanged = false; // shows a reset hint right after switching to another class branch
+
+// "Reset stats" asks for a second click within four seconds.
+const RESET_MS = 4000;
+let resetAskedAt = 0;
+const resetAsked = () => Date.now() - resetAskedAt < RESET_MS;
+const resetLabel = () => (resetAsked() ? tr("Bấm lần nữa để xoá", "Click again to clear") : tr("Đặt lại chỉ số", "Reset stats"));
 
 export function jobChosen(): boolean {
   return JOBS.some((j) => j.id === state.jobId);
 }
 
 const isMagicJob = () => state.jobId >= 200 && state.jobId < 300;
+/** Spells run on M.ATK; everything else, a mage's wand hits included, on W.ATK. */
+const usesMatk = () => isMagicJob() && state.skillId !== 0;
 
 /** What still has to be typed in before anything can be computed (labels for the reader). */
 export function missingFields(): string[] {
   const miss: string[] = [];
   if (!jobChosen()) miss.push(tr("Nghề", "Job"));
   if (!state.level) miss.push("Level");
-  if (isMagicJob() ? state.matk === null : state.watk === null) miss.push(isMagicJob() ? tr("Tổng M.ATK", "Total M.ATK") : tr("Tổng W.ATK", "Total W.ATK"));
+  if (usesMatk() ? state.matk === null : state.watk === null) miss.push(usesMatk() ? tr("Tổng M.ATK", "Total M.ATK") : tr("Tổng W.ATK", "Total W.ATK"));
   if (state.critRate === null) miss.push("CRIT. RATE");
   if (state.critDamage === null) miss.push("CRIT. DAMAGE");
   return miss;
@@ -110,7 +136,10 @@ export function toCharacter(data: GameData, extras = true): CharacterInput {
   return {
     level: state.level ?? 1,
     stats: { STR: state.STR, DEX: state.DEX, INT: state.INT, LUK: state.LUK },
-    totalWatk: (state.watk ?? 0) + b.pad + ammo,
+    // NiaDB: buffs like Rage and Warrior Potion give "Attack Power", a separate
+    // term inside the bracket (AP / APDiv), not W.ATK. Arrows and stars are W.ATK.
+    totalWatk: (state.watk ?? 0) + ammo,
+    attackPower: b.pad,
     totalMatk: (state.matk ?? 0) + b.mad,
     weapon: state.weapon,
     masteryLevel: masteryLevelFor(masterySkill, state.masterySkillLevel),
@@ -126,7 +155,7 @@ export function toMonster(m: Monster): MonsterInput {
 export function currentSkill(data: GameData): SkillData | undefined {
   if (!state.skillId) return undefined;
   const s = data.skills.find((x) => x.id === state.skillId);
-  return s && currentJob().line.includes(s.jobId) ? s : undefined;
+  return s && currentJob().line.includes(s.jobId) && skillFitsWeapon(s, state.weapon) ? s : undefined;
 }
 
 export function currentSpec(data: GameData, extra: Partial<AttackSpec> = {}): AttackSpec {
@@ -170,23 +199,24 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
   const job = currentJob();
   if (!job.weapons.includes(state.weapon)) { state.weapon = job.weapons[0]!; storage.set(KEY, state); }
   const rs = getRuleset(state.ruleset);
-  const skills = attackSkillsFor(job, data.skills);
+  const skills = attackSkillsFor(job, data.skills, state.weapon);
   const skill = currentSkill(data);
   const masterySkill = findMasterySkill(job, state.weapon, data.skills);
   const isMagic = skill?.kind === "magic";
   const ranged = ["bow", "crossbow", "claw"].includes(state.weapon);
   const ov = resolveOverride(rs, skill);
   const chosen = jobChosen();
-  const magicJob = isMagicJob();
+  const needMatk = usesMatk();
   const actionLabel = (a: Action) => ({ mixed: tr("Trộn (trung bình)", "Mixed (average)"), swing: tr("Chém (swing)", "Swing"), stab: tr("Đâm (stab)", "Stab") } as Record<string, string>)[a] ?? a;
 
-  root.innerHTML = `
-  <div class="layout">
-    <aside class="card" aria-label="${esc(tr("Thông số nhân vật", "Character input"))}">
+  if (!root.querySelector("#calc-form")) root.innerHTML = `<div class="layout"><aside class="card" id="calc-form"></aside><div class="stack" id="results"></div></div>`;
+  const form = $("#calc-form", root);
+  form.setAttribute("aria-label", tr("Thông số nhân vật", "Character input"));
+  paint(form, `
       <form autocomplete="off" onsubmit="return false">
         <div class="form-group">
           <div class="group-head"><div class="eyebrow">${tr("Nhân vật", "Character")}</div>
-            <button type="button" class="btn small" id="reset-stats" data-tip="${esc(tr("Xoá chỉ số, giữ nghề và quái", "Clear the numbers, keep job and monster"))}">${tr("Đặt lại chỉ số", "Reset stats")}</button></div>
+            <button type="button" class="btn small" id="reset-stats" data-tip="${esc(tr("Xoá chỉ số, giữ nghề và quái", "Clear the numbers, keep job and monster"))}">${esc(resetLabel())}</button></div>
           ${branchChanged ? `<div class="notice warn small" style="margin:6px 0 10px"><span class="ic">!</span><p>${tr("Bạn vừa đổi sang nhánh nghề khác. Chỉ số cũ vẫn giữ; bấm <b>Đặt lại chỉ số</b> nếu muốn nhập mới.", "You switched to another class branch. The old numbers are kept; press <b>Reset stats</b> to start fresh.")}</p></div>` : ""}
           <div class="row cols-2">
             <label class="field"><span>${tr("Nghề", "Job")}</span>
@@ -201,8 +231,8 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
           <p class="hint">${tr("Gõ số lớn trong bảng CHARACTER STAT. Số đó <b>đã cộng sẵn stat từ đồ</b> (phần trong ngoặc là đồ), đừng cộng thêm. AP còn: số điểm chưa cộng, web cho biết cộng vào đâu lợi nhất.", "Type the big number from the CHARACTER STAT window. It <b>already includes stats from gear</b> (the part in brackets is gear), so don't add it again. AP left: unspent points; the page shows where they help most.")}</p>
           ${ammoField(data)}
           <div class="row cols-2">
-            ${numInput("watk", tr("Tổng W.ATK", "Total W.ATK"), 'min="0"', chosen && !magicJob)}
-            ${numInput("matk", tr("Tổng M.ATK (phép)", "Total M.ATK (magic)"), 'min="0"', chosen && magicJob)}
+            ${numInput("watk", tr("Tổng W.ATK", "Total W.ATK"), 'min="0"', chosen && !needMatk)}
+            ${numInput("matk", tr("Tổng M.ATK (phép)", "Total M.ATK (magic)"), 'min="0"', chosen && needMatk)}
           </div>
           <div class="row cols-2">
             <label class="field"><span>${masterySkill ? esc(tr(`Cấp ${masterySkill.name}`, `${masterySkill.name} level`)) : "Mastery"}</span>
@@ -248,13 +278,10 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
           <label class="field"><span>${tr("Bản công thức (patch)", "Formula version (patch)")}</span>
             <select data-k="ruleset">${RULESETS.map((r) => `<option value="${r.id}" ${r.id === state.ruleset ? "selected" : ""}>${esc(tx(r.patch))}</option>`).join("")}</select></label>
         </div>
-      </form>
-    </aside>
-    <div class="stack" id="results"></div>
-  </div>`;
+      </form>`);
 
-  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
-    el.addEventListener("change", () => {
+  form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
+    on(el, "change", () => {
       const k = el.dataset.k as keyof BuildState;
       let v: unknown = el.value;
       if (el instanceof HTMLInputElement && el.type === "number") v = el.value === "" ? null : Number(el.value);
@@ -268,44 +295,55 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
         const j = JOBS.find((x) => x.id === v);
         branchChanged = jobChosen() && Math.floor(state.jobId / 100) !== Math.floor(Number(v) / 100);
         if (j && !j.weapons.includes(state.weapon)) patch.weapon = j.weapons[0]!;
-        patch.skillId = 0;
+        if (j) Object.assign(patch, startingAttack(j, data));
+      }
+      if (k === "weapon") {
+        const s = currentSkill(data);
+        if (s && !skillFitsWeapon(s, v as WeaponType)) Object.assign(patch, startingAttack(currentJob(), data));
       }
       setState(patch);
     });
   });
 
-  wireBuffs(root, data);
-  const reset = root.querySelector<HTMLButtonElement>("#reset-stats");
-  reset?.addEventListener("click", () => {
-    if (reset.dataset.armed !== "1") {
-      reset.dataset.armed = "1";
-      reset.textContent = tr("Bấm lần nữa để xoá", "Click again to clear");
-      setTimeout(() => { if (reset.isConnected) { reset.dataset.armed = ""; reset.textContent = tr("Đặt lại chỉ số", "Reset stats"); } }, 4000);
+  wireBuffs(form, data);
+  on($("#reset-stats", form), "click", () => {
+    if (resetAsked()) {
+      resetAskedAt = 0;
+      branchChanged = false;
+      resetStats(data);
       return;
     }
-    branchChanged = false;
-    resetStats();
+    resetAskedAt = Date.now();
+    const relabel = () => { const b = document.getElementById("reset-stats"); if (b) b.textContent = resetLabel(); };
+    relabel();
+    setTimeout(relabel, RESET_MS + 50);
   });
-  if (buildReady()) renderResults($("#results", root), data, rs, goPlanner);
-  else renderOnboarding($("#results", root), data);
-  renderWatkCheck($("#watk-check", root), data, rs);
+  renderWatkCheck($("#watk-check", form), data, rs);
+  const results = $("#results", root);
+  try {
+    if (buildReady()) renderResults(results, data, rs, goPlanner);
+    else renderOnboarding(results, data);
+  } catch (e) { // keep the form usable, so the reader can change what broke it
+    console.error(e);
+    paint(results, `<div class="notice bad"><span class="ic">!</span><p>${esc(tr("Không tính được", "Cannot compute"))}: ${esc((e as Error).message)}</p></div>`);
+  }
 }
 
 function renderOnboarding(el: HTMLElement, data: GameData): void {
   const miss = missingFields();
   const monster = currentMonster(data);
-  el.innerHTML = `
+  paint(el, `
     <div class="card onboard">
       <div class="card-head"><div><h2>${tr("Nhập nhân vật của bạn", "Enter your character")}</h2>
         <p class="desc">${tr("Mở bảng CHARACTER STAT trong game (phím S) rồi chép số vào cột bên trái. Web lưu lại trên trình duyệt này, lần sau chỉ cần sửa số đã đổi.", "Open the CHARACTER STAT window in game (S key) and copy the numbers into the left column. The page keeps them in this browser, so next time you only change what moved.")}</p></div></div>
       <ol class="steps-guide">
         <li class="${jobChosen() ? "done" : ""}"><b>${tr("Chọn nghề và loại vũ khí", "Pick your job and weapon type")}</b><span>${tr("Nghề quyết định chỉ số chính và skill.", "The job decides your main stat and skills.")}</span></li>
         <li class="${state.level && state.critRate !== null && state.critDamage !== null ? "done" : ""}"><b>${tr("Level, STR/DEX/INT/LUK, crit", "Level, STR/DEX/INT/LUK, crit")}</b><span>${tr("Lấy tổng chỉ số (đã gồm đồ), không phải số AP tự cộng.", "Use the totals (gear included), not just the AP you added.")}</span></li>
-        <li class="${(isMagicJob() ? state.matk : state.watk) !== null ? "done" : ""}"><b>${isMagicJob() ? tr("Tổng M.ATK", "Total M.ATK") : tr("Tổng W.ATK", "Total W.ATK")}</b><span>${isMagicJob() ? tr("Cộng M.ATK của vũ khí và đồ.", "Add up the M.ATK of your weapon and gear.") : tr("Không chắc? Nhập dải ATTACK trong mục “Đối chiếu dải ATTACK”, web sẽ tự suy ra W.ATK.", "Not sure? Enter the ATTACK range under “Check against the in-game ATTACK range” and the page works W.ATK out.")}</span></li>
+        <li class="${(usesMatk() ? state.matk : state.watk) !== null ? "done" : ""}"><b>${usesMatk() ? tr("Tổng M.ATK", "Total M.ATK") : tr("Tổng W.ATK", "Total W.ATK")}</b><span>${usesMatk() ? tr("Cộng M.ATK của vũ khí và đồ.", "Add up the M.ATK of your weapon and gear.") : tr("Không chắc? Nhập dải ATTACK trong mục “Đối chiếu dải ATTACK”, web sẽ tự suy ra W.ATK.", "Not sure? Enter the ATTACK range under “Check against the in-game ATTACK range” and the page works W.ATK out.")}</span></li>
         <li><b>${tr("Chọn skill và quái", "Pick a skill and a monster")}</b><span>${tr(`Đang chọn ${esc(monster.name)} (Lv ${monster.level}); đổi ở mục Quái mục tiêu.`, `${esc(monster.name)} (Lv ${monster.level}) for now; change it under Target monster.`)}</span></li>
       </ol>
       <p class="notice warn" style="margin-top:14px"><span class="ic">!</span><span>${tr("Còn thiếu", "Still missing")}: <b>${miss.map(esc).join(", ")}</b></span></p>
-    </div>`;
+    </div>`);
 }
 
 function buffGroup(data: GameData, magic: boolean): string {
@@ -314,7 +352,7 @@ function buffGroup(data: GameData, magic: boolean): string {
   // everyday potions first (cheapest first), event food after
   const items = data.buffItems.filter((x) => val(x) > 0).sort((a, b) => Number(a.event) - Number(b.event) || val(a) - val(b));
   const tot = currentBuffs(data);
-  const axis = magic ? "M.ATK" : "W.ATK";
+  const axis = magic ? "M.ATK" : "Attack Power";
   const total = magic ? tot.mad : tot.pad;
   const mins = (sec: number | null) => (sec ? (sec >= 3600 ? tr(`${sec / 3600} giờ`, `${sec / 3600} h`) : tr(`${Math.round(sec / 60)} phút`, `${Math.round(sec / 60)} min`)) : "");
   return `
@@ -338,30 +376,28 @@ function buffGroup(data: GameData, magic: boolean): string {
           }).join("")}</div>` : ""}
           <p class="hint">${magic
             ? tr("Classic World hiện có tới nghề 2: buff tăng M.ATK cho party chỉ có Meditation (F/P, I/L Wizard).", "Classic World currently goes up to 2nd job: the only party buff that adds M.ATK is Meditation (F/P and I/L Wizard).")
-            : tr("Classic World hiện có tới nghề 2: buff tăng W.ATK cho party chỉ có Rage (Fighter); Meditation chỉ tăng M.ATK nên không hiện ở đây.", "Classic World currently goes up to 2nd job: the only party buff that adds W.ATK is Rage (Fighter); Meditation only adds M.ATK, so it is not listed here.")}
+            : tr("Buff và thuốc cộng <b>Attack Power</b>, khác W.ATK: theo NiaDB, +1 Attack Power ≈ +2 chỉ số phụ, nên Rage +40 ≈ +80 chỉ số phụ, yếu hơn +40 W.ATK nhiều. Classic World hiện có tới nghề 2: buff party tăng Attack Power chỉ có Rage (Fighter).", "Buffs and potions add <b>Attack Power</b>, not W.ATK: per NiaDB, +1 Attack Power ≈ +2 secondary stat, so Rage +40 ≈ +80 secondary stat, far less than +40 W.ATK. Classic World currently goes up to 2nd job: the only party buff adding Attack Power is Rage (Fighter).")}
             ${tr(`Thuốc: đủ ${items.length} món tăng ${axis} có trong dữ liệu game, gồm cả đồ sự kiện.`, `Potions: all ${items.length} items in the game data that add ${axis}, event ones included.`)}</p>
           <p class="hint">${tr("Buff skill cộng dồn với thuốc. Thuốc thì chỉ 1 loại có hiệu lực: chọn loại khác sẽ thay loại cũ (trừ loại ghi “cộng dồn”). Viền đứt: đồ sự kiện. Nếu lúc đọc bảng nhân vật bạn đang có buff, số trong bảng đã gồm buff đó, đừng bật lại ở đây.", "Skill buffs stack with potions. Only one potion works at a time: picking another replaces it (except ones marked “stacks”). Dashed border: event item. If a buff was on when you read the stat window, the window already includes it, so don't turn it on here too.")}</p>
         </div>`;
 }
 
 function wireBuffs(root: HTMLElement, data: GameData): void {
-  root.querySelectorAll<HTMLInputElement>("input[data-buff]").forEach((cb) => cb.addEventListener("change", () => {
+  root.querySelectorAll<HTMLInputElement>("input[data-buff]").forEach((cb) => on(cb, "change", () => {
     const key = cb.dataset.buff!;
     const lvInput = root.querySelector<HTMLInputElement>(`input[data-buff-lv="${key}"]`);
     const lv = cb.checked ? Math.max(1, Number(lvInput?.value) || 1) : 0;
     setState({ buffs: { ...(state.buffs ?? {}), [key]: lv } });
   }));
-  root.querySelectorAll<HTMLInputElement>("input[data-buff-lv]").forEach((inp) => inp.addEventListener("change", () => {
+  root.querySelectorAll<HTMLInputElement>("input[data-buff-lv]").forEach((inp) => on(inp, "change", () => {
     const key = inp.dataset.buffLv!;
     const max = Number(inp.max) || 1;
     const lv = Math.min(max, Math.max(1, Math.round(Number(inp.value) || 1)));
     setState({ buffs: { ...(state.buffs ?? {}), [key]: lv } });
   }));
-  root.querySelectorAll<HTMLButtonElement>("button[data-item]").forEach((b) => b.addEventListener("click", () => {
+  root.querySelectorAll<HTMLButtonElement>("button[data-item]").forEach((b) => on(b, "click", () => {
     const item = data.buffItems.find((x) => x.id === Number(b.dataset.item));
-    if (!item) return;
-    setState({ items: toggleItem(state.items ?? [], item, data.buffItems) });
-    root.querySelector<HTMLButtonElement>(`button[data-item="${item.id}"]`)?.focus();
+    if (item) setState({ items: toggleItem(state.items ?? [], item, data.buffItems) });
   }));
 }
 
@@ -437,7 +473,7 @@ function explainCard(x: ExplainInput): string {
     op: "",
     value: rng(r0),
     title: magic ? tr("Sức phép gốc", "Base magic range") : sameAsWindow ? tr("ATTACK của bạn", "Your ATTACK") : x.buffPts || x.ammo?.watk ? tr("ATTACK khi đánh", "ATTACK when attacking") : tr("Dải đánh gốc", "Base attack range"),
-    note: `${statsLine}${x.buffPts || x.ammo?.watk ? ` (${tr("gồm", "incl.")} ${[x.buffPts ? `buff +${x.buffPts}` : "", x.ammo?.watk ? `${x.ammo.name} +${x.ammo.watk}` : ""].filter(Boolean).join(", ")})` : ""}${magic ? "" : ` · ${x.rs.weapons[c.weapon].label} ×${n1(t.W ?? 1)} · mastery ${n0((t.M ?? 0) * 100)}%`}${sameAsWindow ? ` · ${tr("giống bảng nhân vật", "same as the stat window")}` : !magic && x.disp ? ` · ${tr(`bảng nhân vật hiện ${x.disp.min}–${x.disp.max}`, `the stat window shows ${x.disp.min}–${x.disp.max}`)}` : ""}`,
+    note: `${statsLine}${x.ammo?.watk ? ` (${tr("gồm", "incl.")} ${x.ammo.name} +${x.ammo.watk})` : ""}${x.buffPts && !magic ? ` · Attack Power +${x.buffPts} (buff)` : x.buffPts ? ` (${tr("gồm", "incl.")} buff +${x.buffPts})` : ""}${magic ? "" : ` · ${x.rs.weapons[c.weapon].label} ×${n1(t.W ?? 1)} · mastery ${n0((t.M ?? 0) * 100)}%`}${sameAsWindow ? ` · ${tr("giống bảng nhân vật", "same as the stat window")}` : !magic && x.disp ? ` · ${tr(`bảng nhân vật hiện ${x.disp.min}–${x.disp.max}`, `the stat window shows ${x.disp.min}–${x.disp.max}`)}` : ""}`,
   });
   let cur = r0;
   if (Math.abs(S - 1) > 1e-9) {
@@ -579,7 +615,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
     </div>`;
 
   if (!res.ok) {
-    el.innerHTML = `${head("")}<div class="notice bad"><span class="ic">!</span><p>${tr("Không tính được", "Cannot compute")}: ${esc(tx(res.reason))}</p></div>`;
+    paint(el, `${head("")}<div class="notice bad"><span class="ic">!</span><p>${tr("Không tính được", "Cannot compute")}: ${esc(tx(res.reason))}</p></div>`);
     return;
   }
   const a = res.main;
@@ -596,7 +632,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
 
   const buffNow = magic ? currentBuffs(data).mad : currentBuffs(data).pad;
   const ammoNow = currentAmmo(data);
-  const extrasWord = [buffNow ? tr(`buff +${buffNow}`, `buffs +${buffNow}`) : "", ammoNow?.watk ? tr(`đạn +${ammoNow.watk}`, `ammo +${ammoNow.watk}`) : ""].filter(Boolean).join(", ");
+  const extrasWord = [buffNow ? (magic ? tr(`buff +${buffNow}`, `buffs +${buffNow}`) : `Attack Power +${buffNow}`) : "", ammoNow?.watk ? tr(`đạn +${ammoNow.watk}`, `ammo +${ammoNow.watk}`) : ""].filter(Boolean).join(", ");
   // ---- KPI row
   const kpis = `
     <div class="kpis" style="margin-top:16px">
@@ -711,7 +747,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
         <div class="actions"><button type="button" class="btn primary" id="go-planner">${tr("Mở kế hoạch sớ", "Open the planner")} →</button></div></div>
     </div>`;
 
-  el.innerHTML = `
+  paint(el, `
     ${head(kpis)}
     ${apCard}
     ${res.warnings.length ? `<div class="notice warn"><span class="ic">!</span><ul>${res.warnings.map((w) => `<li>${esc(tx(w))}</li>`).join("")}</ul></div>` : ""}
@@ -720,18 +756,15 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
     ${compareCard}
     ${details}
     ${teaser}
-    <p class="hint">${tr("Công thức: MeowDB (Classic). Dữ liệu quái/skill: OSMS", "Formulas: MeowDB (Classic). Monster/skill data: OSMS")}, build ${esc(data.meta.clientBuild.slice(0, 8))}. ${esc(tx(rs.notes))}</p>`;
+    <p class="hint">${tr("Công thức: MeowDB (Classic). Dữ liệu quái/skill: OSMS", "Formulas: MeowDB (Classic). Monster/skill data: OSMS")}, build ${esc(data.meta.clientBuild.slice(0, 8))}. ${esc(tx(rs.notes))}</p>`);
 
-  const bind = (id: string, key: keyof typeof whatIf) => el.querySelector<HTMLInputElement>(`#${id}`)?.addEventListener("change", (e) => {
+  const bind = (id: string, key: keyof typeof whatIf) => on(el.querySelector(`#${id}`), "change", (e) => {
     whatIf[key] = Number((e.target as HTMLInputElement).value) || 0;
-    const y = window.scrollY;
-    renderResults(el, data, rs, goPlanner);
-    window.scrollTo({ top: y, behavior: "instant" });
-    el.querySelector<HTMLInputElement>(`#${id}`)?.focus();
+    notify();
   });
   bind("wi-watk", "watk");
   bind("wi-primary", "primary");
   bind("wi-crit", "crit");
   bind("wi-critdmg", "critDmg");
-  el.querySelector("#go-planner")?.addEventListener("click", goPlanner);
+  on(el.querySelector("#go-planner"), "click", goPlanner);
 }

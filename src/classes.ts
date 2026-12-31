@@ -45,6 +45,32 @@ export function masteryLevelFor(skill: SkillData | undefined, skillLevel: number
   return lv?.mastery ?? 0;
 }
 
-export function attackSkillsFor(job: JobDef, skills: SkillData[]): SkillData[] {
-  return skills.filter((s) => s.attack && job.line.includes(s.jobId));
+const SWORDS: WeaponType[] = ["sword1h", "sword2h"];
+const AXES: WeaponType[] = ["axe1h", "axe2h"];
+const BLUNTS: WeaponType[] = ["blunt1h", "blunt2h"];
+/** Skills whose client text names the weapon they need. */
+const SKILL_WEAPONS: Record<string, WeaponType[]> = {
+  "Final Attack: Sword": SWORDS, "Final Attack: Axe": AXES, "Final Attack: Blunt Weapon": BLUNTS,
+  "Final Attack: Spear": ["spear"], "Final Attack: Polearm": ["polearm"],
+  "Final Attack: Bow": ["bow"], "Final Attack: Crossbow": ["crossbow"],
+  "Double Stab": ["dagger"], "Savage Blow": ["dagger"], "Lucky Seven": ["claw"],
+};
+const SHOOTS: WeaponType[] = ["bow", "crossbow", "claw"];
+
+export function skillFitsWeapon(s: SkillData, weapon: WeaponType): boolean {
+  const list = SKILL_WEAPONS[s.name] ?? (s.kind === "weapon" && s.projectile ? SHOOTS : null);
+  return !list || list.includes(weapon);
+}
+
+/** The attack skills this job can use with this weapon. */
+export function attackSkillsFor(job: JobDef, skills: SkillData[], weapon: WeaponType): SkillData[] {
+  return skills.filter((s) => s.attack && job.line.includes(s.jobId) && skillFitsWeapon(s, weapon));
+}
+
+export const isMage = (job: JobDef): boolean => job.id >= 200 && job.id < 300;
+
+const MAIN_SPELL: Record<number, number> = { 200: 2001002, 210: 2101003, 220: 2201003, 230: 2301004 };
+/** The spell a mage starts on; undefined for other jobs, which start on the basic attack. */
+export function mainSpell(job: JobDef, skills: SkillData[]): SkillData | undefined {
+  return skills.find((s) => s.id === MAIN_SPELL[job.id]) ?? (isMage(job) ? skills.find((s) => s.kind === "magic" && s.attack && job.line.includes(s.jobId)) : undefined);
 }
