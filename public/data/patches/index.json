@@ -1,0 +1,157 @@
+{
+ "diffs": [
+  {
+   "id": "patch-fc4e96e4",
+   "label": "v3.1.0 · Dec 16",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-12-16",
+   "beforeVersion": "3.0.0",
+   "afterVersion": "3.1.0"
+  },
+  {
+   "id": "patch-02576aca",
+   "label": "v3.0.0 · Dec 8",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-12-08",
+   "beforeVersion": "2.1.0",
+   "afterVersion": "3.0.0"
+  },
+  {
+   "id": "patch-697c569e",
+   "label": "v2.1.0 · Nov 23",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-11-23",
+   "beforeVersion": "2.0.0",
+   "afterVersion": "2.1.0"
+  },
+  {
+   "id": "patch-9edb6979",
+   "label": "v2.0.0 · Nov 17",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-11-17",
+   "beforeVersion": "1.2.0",
+   "afterVersion": "2.0.0"
+  },
+  {
+   "id": "patch-ff3827e3",
+   "label": "v1.2.0 · Nov 4",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-11-04",
+   "beforeVersion": "1.1.0",
+   "afterVersion": "1.2.0"
+  },
+  {
+   "id": "patch-5236f08e",
+   "label": "v1.1.0 · Oct 28",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-10-28",
+   "beforeVersion": "1.0.1",
+   "afterVersion": "1.1.0"
+  },
+  {
+   "id": "patch-53df5677",
+   "label": "v1.0.1 · Oct 22",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-10-22",
+   "beforeVersion": "1.0.0",
+   "afterVersion": "1.0.1"
+  },
+  {
+   "id": "patch-9e08237e",
+   "label": "v1.0.0 · Oct 20",
+   "kind": "patch",
+   "phase": "Public Release",
+   "date": "2026-10-20",
+   "beforeVersion": "0.9.1",
+   "afterVersion": "1.0.0"
+  },
+  {
+   "id": "patch-eedf4bf1",
+   "label": "v0.9.1 · Oct 14",
+   "kind": "patch",
+   "phase": "Founders Access",
+   "date": "2026-10-14",
+   "beforeVersion": "0.9.0",
+   "afterVersion": "0.9.1"
+  },
+  {
+   "id": "patch-71eb67bc",
+   "label": "Patch 71eb67bc · Oct 8",
+   "kind": "patch",
+   "phase": "Founders Access",
+   "date": "2026-10-08",
+   "beforeVersion": "0.9.0",
+   "afterVersion": "0.9.0"
+  },
+  {
+   "id": "patch-3b176a48",
+   "label": "Patch 3b176a48 · Oct 6",
+   "kind": "patch",
+   "phase": "Founders Access",
+   "date": "2026-10-06",
+   "beforeVersion": "0.9.0",
+   "afterVersion": "0.9.0"
+  },
+  {
+   "id": "patch-008afa8c",
+   "label": "v0.9.0 · Oct 5",
+   "kind": "patch",
+   "phase": "Founders Access",
+   "date": "2026-10-05",
+   "beforeVersion": "0.3.0",
+   "afterVersion": "0.9.0"
+  },
+  {
+   "id": "patch-321d2f36",
+   "label": "Patch 321d2f36 · Aug 11",
+   "kind": "patch",
+   "phase": "COT2",
+   "date": "2026-08-11",
+   "beforeVersion": "0.3.0",
+   "afterVersion": "0.3.0"
+  },
+  {
+   "id": "patch-0a8ccb68",
+   "label": "v0.3.0 · Aug 3",
+   "kind": "patch",
+   "phase": "COT2",
+   "date": "2026-08-03",
+   "beforeVersion": "0.1.0",
+   "afterVersion": "0.3.0"
+  },
+  {
+   "id": "patch-c80c0a8a",
+   "label": "Patch c80c0a8a · Apr 20",
+   "kind": "patch",
+   "phase": "COT1",
+   "date": "2026-04-20",
+   "beforeVersion": "0.1.0",
+   "afterVersion": "0.1.0"
+  },
+  {
+   "id": "patch-903789f6",
+   "label": "Patch 903789f6 · Apr 16",
+   "kind": "patch",
+   "phase": "COT1",
+   "date": "2026-04-16",
+   "beforeVersion": "0.1.0",
+   "afterVersion": "0.1.0"
+  },
+  {
+   "id": "patch-4237b973",
+   "label": "Patch 4237b973 · Apr 13",
+   "kind": "patch",
+   "phase": "COT1",
+   "date": "2026-04-13",
+   "beforeVersion": "0.1.0",
+   "afterVersion": "0.1.0"
+  }
+ ]
+}
