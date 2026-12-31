@@ -1,0 +1,28 @@
+{
+  "name": "mscw-calc",
+  "version": "0.1.0",
+  "description": "Personal MapleStory Classic World damage calculator (unofficial)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "sync": "node scripts/sync-osms.mjs && node scripts/sync-market.mjs",
+    "sync:market": "node scripts/sync-market.mjs",
+    "check": "tsc --noEmit"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "fast-check": "^3.23.2",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7",
+    "zod": "^3.25.76"
+  },
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2"
+  }
+}

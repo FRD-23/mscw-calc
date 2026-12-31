@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>MSCW Damage Calculator</title>
+    <meta name="claude:search" content="Unofficial MapleStory Classic World damage calculator in Vietnamese and English. Enter character stats to see damage per hit, the chance to kill each monster in N hits, stat conversions as big numbers, and a scroll planner that finds the cheapest scrolls to reach a target number of hits within a meso budget, plus a monster table, formulas and client-data patch diffs.">
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="bar">
+        <div class="brand">
+          <svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true"><path fill="#c2410c" d="M32 3l5 11 8-4-2 12 10-3-4 9 10 3-11 8 3 7-12-2-4 9h-2v13h-2V53l-4-9-12 2 3-7-11-8 10-3-4-9 10 3-2-12 8 4z"/></svg>
+          <div>
+            <h1>MSCW Damage Calculator</h1>
+            <p id="freshness">…</p>
+          </div>
+        </div>
+        <div class="lang" id="lang" role="group" aria-label="Ngôn ngữ / Language">
+          <button type="button" data-lang="vi" lang="vi" aria-pressed="true">Tiếng Việt</button>
+          <button type="button" data-lang="en" lang="en" aria-pressed="false">English</button>
+        </div>
+        <nav class="tabs" id="tabs" role="tablist"></nav>
+      </div>
+    </header>
+    <div id="boot" class="boot" role="status" aria-live="polite">
+      <div class="boot-inner">
+        <div class="boot-track" aria-hidden="true">
+          <div class="boot-fill" id="boot-fill"></div>
+          <img class="boot-runner" id="boot-runner" alt="" width="70" height="64">
+        </div>
+        <p class="boot-text"><span id="boot-label">Đang tải dữ liệu…</span> <b id="boot-pct">0%</b></p>
+      </div>
+    </div>
+    <main id="main" role="tabpanel" tabindex="-1"></main>
+    <footer id="footer"></footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
