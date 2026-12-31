@@ -1,0 +1,168 @@
+import "./style.css";
+import { loadData, type GameData } from "./data";
+import { applyDocumentLang, getLang, onLangChange, setLang, tr, type Lang } from "./i18n";
+import { onStateChange, renderCalc } from "./ui/calc";
+import { $, esc, initTooltips, timeAgo } from "./ui/dom";
+import { renderFormulas } from "./ui/formulas";
+import { renderMonsters } from "./ui/monsters";
+import { renderPatches } from "./ui/patches";
+import { onPlanChange, renderPlanner } from "./ui/planner";
+import { onPricesChange, setMarket } from "./ui/prices";
+import { renderSources } from "./ui/sources";
+import { saveScroll, saveView, view } from "./ui/view";
+import { renderHome } from "./ui/home";
+import { renderAbout } from "./ui/about";
+import { bootDone, bootFailed, bootProgress, bootStart } from "./ui/boot";
+
+type Tab = "home" | "calc" | "planner" | "monsters" | "formulas" | "patches" | "sources" | "about";
+const TAB_KEYS: Tab[] = ["home", "calc", "planner", "monsters", "formulas", "patches", "sources", "about"];
+const tabLabel = (t: Tab): string => ({
+  home: tr("Trang chính", "Home"),
+  about: tr("Giới thiệu", "About"),
+  calc: tr("Tính damage", "Damage"),
+  planner: tr("Kế hoạch sớ", "Scroll planner"),
+  monsters: tr("Quái", "Monsters"),
+  formulas: tr("Công thức", "Formulas"),
+  patches: tr("Patch notes", "Patch notes"),
+  sources: tr("Nguồn", "Sources"),
+})[t];
+
+let data: GameData | null = null;
+let checkedAt: string | null = null;
+const fromHash = location.hash.slice(1) as Tab;
+// The link's #tab wins; otherwise reopen the tab used last time.
+const lastTab = view().tab as Tab | undefined;
+let tab: Tab = TAB_KEYS.includes(fromHash) ? fromHash : lastTab && TAB_KEYS.includes(lastTab) ? lastTab : "home";
+
+function renderChrome(): void {
+  $("#tabs").innerHTML = TAB_KEYS.map((k) => `<button type="button" role="tab" class="tab" id="tab-${k}" data-tab="${k}"
+    aria-selected="${k === tab}" aria-controls="main" tabindex="${k === tab ? 0 : -1}">${esc(tabLabel(k))}</button>`).join("");
+  $("#main").setAttribute("aria-labelledby", `tab-${tab}`);
+  document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  document.querySelectorAll<HTMLButtonElement>("#lang button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === getLang())));
+  $("#footer").textContent = tr(
+    "Trang cá nhân, phi thương mại, không liên quan tới Nexon. Dữ liệu: OSMS Data Explorer (CC BY 4.0). Giá chợ: maplestory-classic.com. Công thức: MeowDB/NiaDB. MapleStory © Nexon.",
+    "Personal, non-commercial page, not affiliated with Nexon. Data: OSMS Data Explorer (CC BY 4.0). Market prices: maplestory-classic.com. Formulas: MeowDB/NiaDB. MapleStory © Nexon.",
+  );
+  document.title = `${tabLabel(tab)} · MSCW Damage Calculator`;
+  if (data) {
+    $("#freshness").innerHTML = tr(
+      `Dữ liệu build <code>${esc(data.meta.clientBuild.slice(0, 8))}</code> · đổi lần cuối ${esc(timeAgo(data.meta.syncedAt))}${checkedAt ? ` · kiểm tra ${esc(timeAgo(checkedAt))}` : ""}${data.market ? ` · giá chợ ${esc(timeAgo(data.market.updatedAt))}` : ""}`,
+      `Data build <code>${esc(data.meta.clientBuild.slice(0, 8))}</code> · last changed ${esc(timeAgo(data.meta.syncedAt))}${checkedAt ? ` · checked ${esc(timeAgo(checkedAt))}` : ""}${data.market ? ` · market prices ${esc(timeAgo(data.market.updatedAt))}` : ""}`,
+    );
+  } else $("#freshness").textContent = tr("Đang tải dữ liệu…", "Loading data…");
+}
+
+function render(): void {
+  renderChrome();
+  if (!data) return;
+  const main = $("#main");
+  try {
+    if (tab === "home") renderHome(main, data, (t) => go(t));
+    else if (tab === "about") renderAbout(main, data, () => go("sources"));
+    else if (tab === "calc") renderCalc(main, data, () => go("planner"));
+    else if (tab === "planner") renderPlanner(main, data, () => go("calc"));
+    else if (tab === "monsters") renderMonsters(main, data, () => go("calc"));
+    else if (tab === "formulas") renderFormulas(main, data);
+    else if (tab === "patches") renderPatches(main, data);
+    else renderSources(main, data);
+  } catch (e) {
+    main.innerHTML = `<div class="notice bad"><span class="ic">!</span><p>${esc(tr("Lỗi hiển thị", "Display error"))}: ${esc((e as Error).message)}</p></div>`;
+    console.error(e);
+  }
+}
+
+/** Re-render the current tab but keep the scroll position (input edits). */
+function refresh(): void {
+  const y = window.scrollY;
+  render();
+  window.scrollTo({ top: y, behavior: "instant" });
+}
+
+function go(t: Tab, focusTab = false): void {
+  tab = t;
+  saveView({ tab: t });
+  history.replaceState(null, "", `${location.search}#${t}`);
+  render();
+  window.scrollTo({ top: 0, behavior: "instant" });
+  if (focusTab) document.getElementById(`tab-${t}`)?.focus();
+}
+
+async function start(): Promise<void> {
+  applyDocumentLang();
+  initTooltips();
+  renderChrome();
+  $("#tabs").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-tab]");
+    if (b) go(b.dataset.tab as Tab);
+  });
+  $("#tabs").addEventListener("keydown", (e) => {
+    // Tabs pattern (APG): arrows move and activate, Home/End jump.
+    const i = TAB_KEYS.indexOf(tab);
+    let next = -1;
+    if (e.key === "ArrowRight") next = (i + 1) % TAB_KEYS.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + TAB_KEYS.length) % TAB_KEYS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TAB_KEYS.length - 1;
+    if (next >= 0) { e.preventDefault(); go(TAB_KEYS[next]!, true); }
+  });
+  $("#lang").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-lang]");
+    if (b) setLang(b.dataset.lang as Lang);
+  });
+  onLangChange(refresh);
+  bootStart();
+  try {
+    data = await loadData(bootProgress);
+    setMarket(data.market);
+  } catch (e) {
+    bootFailed((e as Error).message);
+    $("#main").innerHTML = `<div class="notice bad"><span class="ic">!</span><div><p>${esc((e as Error).message)}</p>
+      <p class="hint">${tr("Chưa có dữ liệu: chạy <code>npm run sync</code> trước.", "No data yet: run <code>npm run sync</code> first.")}</p></div></div>`;
+    return;
+  }
+  fetch("./data/status.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((st: { checkedAt?: string } | null) => { if (st?.checkedAt) { checkedAt = st.checkedAt; renderChrome(); } })
+    .catch(() => { /* status.json is optional */ });
+  onStateChange(() => { if (tab === "calc" || tab === "planner") refresh(); });
+  onPlanChange(() => { if (tab === "planner") refresh(); });
+  onPricesChange(() => { if (tab === "planner") refresh(); });
+  window.addEventListener("hashchange", () => {
+    const h = location.hash.slice(1) as Tab;
+    if (TAB_KEYS.includes(h) && h !== tab) { tab = h; saveView({ tab: h }); render(); }
+  });
+  render();
+  void bootDone();
+  restoreScroll();
+  let timer = 0;
+  window.addEventListener("scroll", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => saveScroll(tab, window.scrollY), 250);
+  }, { passive: true });
+}
+
+/**
+ * Back to where the reader was on this tab last time. Parts of a tab render a
+ * moment later (the planner), so wait until the page is tall enough, up to 2 s,
+ * and stop as soon as the reader scrolls on their own.
+ */
+function restoreScroll(): void {
+  const y = view().scroll?.[tab] ?? 0;
+  if (y <= 0) return;
+  const t0 = performance.now();
+  let userMoved = false;
+  const stop = () => { userMoved = true; };
+  window.addEventListener("wheel", stop, { once: true, passive: true });
+  window.addEventListener("touchstart", stop, { once: true, passive: true });
+  window.addEventListener("keydown", stop, { once: true });
+  const tick = () => {
+    if (userMoved) return;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    if (max >= y || performance.now() - t0 > 2000) { window.scrollTo({ top: Math.min(y, Math.max(0, max)), behavior: "instant" }); return; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+start();

@@ -1,0 +1,298 @@
+import {
+  computeAttack, getRuleset, masteryFactor, RULESET_V2_1_0, RULESETS,
+  type AttackSpec, type CharacterInput, type Confidence, type MonsterInput, type Ruleset, type StatName, type WeaponType,
+} from "../engine";
+import { JOBS, type JobDef } from "../classes";
+import type { GameData, SkillData, Weapon } from "../data";
+import { tr, tx } from "../i18n";
+import { JOB1_GUIDES, RECS } from "../recs";
+import { currentJob, currentSkill, currentSpec, state, toCharacter } from "./calc";
+import { esc, iconOf, n1, n2 } from "./dom";
+import { saveView, view } from "./view";
+
+const MEOWDB_DMG = "https://meowdb.com/msclassic/formulas/damage";
+const DUMMY: MonsterInput = { name: "Dummy", level: 1, hp: 1e9, wdef: 0, mdef: 0 };
+const MAIN_SPELL: Record<number, number> = { 200: 2001002, 210: 2101003, 220: 2201003, 230: 2301004 };
+
+let sampleLevel = view().sampleLevel ?? 50;
+
+const confLabel = (c: Confidence) => ({
+  verified: tr("đã kiểm chứng", "verified"), published: tr("MeowDB công bố", "MeowDB published"),
+  inferred: tr("suy luận", "inferred"), model: tr("mô hình", "model"),
+})[c];
+
+function link(url: string, text: string): string {
+  return `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+}
+
+/** Expected damage per cast against a target with no defense (crit included). */
+function value(char: CharacterInput, rs: Ruleset, spec: AttackSpec): number | null {
+  const r = computeAttack(char, DUMMY, rs, { ...spec, simulate: false });
+  return r.ok ? r.main.perCast.expected : null;
+}
+
+interface Equiv { perWatk: number | null; perSecondary: number | null; perCrit: number | null; magic: boolean }
+
+/** "1 W.ATK (or M.ATK) is worth N points of X" at this build. */
+function equivalences(char: CharacterInput, rs: Ruleset, spec: AttackSpec): Equiv {
+  const magic = spec.skill?.kind === "magic";
+  const base = value(char, rs, spec);
+  if (base === null) return { perWatk: null, perSecondary: null, perCrit: null, magic };
+  const d = (c: CharacterInput) => (value(c, rs, spec) ?? base) - base;
+  const primary: StatName = magic ? "INT" : rs.weapons[char.weapon].primary;
+  const dAtk = magic ? d({ ...char, totalMatk: char.totalMatk + 1 }) : d({ ...char, totalWatk: char.totalWatk + 1 });
+  // INT feeds floor(INT / 2), so step by 2 and halve to avoid odd/even jumps.
+  const step = magic ? 2 : 1;
+  const dPrim = d({ ...char, stats: { ...char.stats, [primary]: char.stats[primary] + step } }) / step;
+  const sec = magic ? null : rs.weapons[char.weapon].secondary[0]!;
+  const dSec = sec ? d({ ...char, stats: { ...char.stats, [sec]: char.stats[sec] + 1 } }) : 0;
+  const dCrit = d({ ...char, critRatePct: char.critRatePct + 1 });
+  return {
+    perWatk: dPrim > 0 ? dAtk / dPrim : null,
+    perSecondary: dSec > 0 ? dPrim / dSec : null,
+    perCrit: dAtk > 0 ? dCrit / dAtk : null,
+    magic,
+  };
+}
+
+function bestWeapon(weapons: Weapon[], type: WeaponType, level: number, magic: boolean): Weapon | undefined {
+  return weapons
+    .filter((w) => w.type === type && w.reqLevel <= level)
+    .sort((a, b) => b.reqLevel - a.reqLevel || (magic ? b.matk - a.matk : b.watk - a.watk))[0];
+}
+
+/** A rough sample build: every AP into the main stat after weapon requirements. */
+function sampleBuild(job: JobDef, type: WeaponType, level: number, data: GameData, rs: Ruleset):
+  { char: CharacterInput; spec: AttackSpec; weapon: Weapon } | null {
+  const magic = job.id >= 200 && job.id < 300;
+  const w = bestWeapon(data.weapons, type, level, magic);
+  if (!w) return null;
+  const pool = 5 * level + 36;
+  const gear = Math.round(level / 2);
+  const stats: Record<StatName, number> = { STR: 4, DEX: 4, INT: 4, LUK: 4 };
+  const rule = rs.weapons[type];
+  const primary: StatName = magic ? "INT" : rule.primary;
+  for (const k of ["STR", "DEX", "INT", "LUK"] as StatName[]) if (k !== primary) stats[k] = Math.max(4, w.req[k] ?? 0);
+  stats[primary] = pool - (Object.values(stats).reduce((t, v) => t + v, 0) - stats[primary]) + gear;
+  const char: CharacterInput = {
+    level, stats, totalWatk: w.watk + 5, totalMatk: w.matk, weapon: type,
+    masteryLevel: job.id % 100 === 0 ? 0 : 10, critRatePct: 5, critDamagePct: 120,
+  };
+  const spellId = MAIN_SPELL[job.id];
+  const spell = spellId ? data.skills.find((s) => s.id === spellId) : undefined;
+  const spec: AttackSpec = spell ? { skill: spell, skillLevel: spell.levels.length } : { skillLevel: 1, meleeAction: "mixed" };
+  return { char, spec, weapon: w };
+}
+
+function multCell(rs: Ruleset, type: WeaponType, act: "swing" | "stab" | "shoot" | "mixed", prev: Ruleset): string {
+  const list = rs.weapons[type].mult[act];
+  if (!list?.length) return `<td class="num muted">–</td>`;
+  const v = list.map((x) => x.value).join(" / ");
+  const p = prev.weapons[type].mult[act]?.[0]?.value;
+  const changed = p !== undefined && p !== list[0]!.value;
+  const conf = list[0]!.confidence;
+  const tip = list.map((x) => `${x.value}: ${x.source} (${confLabel(x.confidence)})${x.note ? ` – ${x.note}` : ""}`).join("\n");
+  return `<td class="num ${changed ? "chg" : ""}" data-tip="${esc(tip)}" tabindex="0">
+    ${esc(v)}${changed ? ` <span class="muted small">(${tr("trước", "was")} ${p})</span>` : ""}${conf !== "published" ? ` <span class="badge ${conf}">${esc(confLabel(conf))}</span>` : ""}</td>`;
+}
+
+function scrollMatrix(data: GameData): string {
+  const stats: Array<[string, string]> = [["incWAT", "W.ATK"], ["incMAD", "M.ATK"], ["incSTR", "STR"], ["incDEX", "DEX"], ["incINT", "INT"], ["incLUK", "LUK"], ["incCRT", "Crit rate"], ["incCRD", "Crit dmg"]];
+  const slots = ["Glove", "Cape", "Overall", "Earring"];
+  const slotLabel: Record<string, string> = { Glove: tr("Găng", "Gloves"), Cape: tr("Áo choàng", "Cape"), Overall: tr("Áo overall", "Overall"), Earring: tr("Bông tai", "Earrings") };
+  const has = (slot: string, key: string) => data.scrolls.filter((s) => !s.accountShared && s.slot === slot && key in s.gain);
+  const weaponSlots = [...new Set(data.scrolls.filter((s) => !slots.includes(s.slot)).map((s) => s.slot))];
+  const tiers = ["Lesser", "Intermediate", "Greater", "Chaos"];
+  const gainsFor = (list: typeof data.scrolls, key: string) => tiers.map((t) => {
+    const s = list.find((x) => x.tier === t);
+    return s ? `${s.gain[key]}` : "–";
+  }).join(" / ");
+  return `
+  <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Sớ theo món", "Scrolls by item"))}"><table class="dt">
+    <thead><tr><th scope="col">${tr("Món đồ", "Item")}</th>${stats.map(([, l]) => `<th scope="col" class="num">${l}</th>`).join("")}</tr></thead>
+    <tbody>
+      ${slots.map((slot) => `<tr><th scope="row">${slotLabel[slot]}</th>${stats.map(([k]) => {
+        const list = has(slot, k);
+        return list.length ? `<td class="num yes">${gainsFor(list, k)}</td>` : `<td class="num muted">–</td>`;
+      }).join("")}</tr>`).join("")}
+      <tr><th scope="row">${tr(`Vũ khí (${weaponSlots.length} loại)`, `Weapons (${weaponSlots.length} types)`)}</th>${stats.map(([k]) => {
+        const list = data.scrolls.filter((s) => !s.accountShared && weaponSlots.includes(s.slot) && k in s.gain);
+        if (!list.length) return `<td class="num muted">–</td>`;
+        const sample = list.filter((s) => s.slot === list[0]!.slot);
+        return `<td class="num yes">${gainsFor(sample, k)}</td>`;
+      }).join("")}</tr>
+    </tbody>
+    <caption>${tr("Mỗi ô: cộng thêm khi thành công ở 4 cấp Lesser / Intermediate / Greater / Chaos. Tỉ lệ: 100% / 60% / 10% / 10% (Chaos trượt: 50% nổ đồ). Sớ trượt vẫn mất slot.", "Each cell: what a success adds at Lesser / Intermediate / Greater / Chaos. Rates: 100% / 60% / 10% / 10% (a failed Chaos destroys the item half the time). A failed scroll still uses the slot.")}</caption>
+  </table></div>
+  <p class="hint" style="margin-top:8px">${tr("Mũ, áo trên, quần, giày, khiên <b>không có sớ tăng chỉ số damage</b> trong Classic (chỉ ACC, HP, MP, DEF, tốc độ…). Nguồn: dữ liệu client (OSMS).", "Hats, tops, bottoms, shoes and shields have <b>no damage-stat scrolls</b> in Classic (only ACC, HP, MP, DEF, speed…). Source: client data (OSMS).")}</p>`;
+}
+
+export function renderFormulas(root: HTMLElement, data: GameData): void {
+  const rs = getRuleset(state.ruleset);
+  const prev = rs.id === RULESET_V2_1_0.id ? rs : RULESET_V2_1_0;
+  const types = Object.keys(rs.weapons).filter((t) => t !== "barehand") as WeaponType[];
+  const myChar = toCharacter(data);
+  const mySpec = currentSpec(data);
+  const myEq = equivalences(myChar, rs, mySpec);
+  const mySkill: SkillData | undefined = currentSkill(data);
+  const myPrimary = mySpec.skill?.kind === "magic" ? "INT" : rs.weapons[myChar.weapon].primary;
+  const mySecondary = rs.weapons[myChar.weapon].secondary.join("+");
+
+  const rows: string[] = [];
+  for (const job of JOBS.filter((j) => j.id % 100 !== 0)) {
+    for (const type of job.weapons) {
+      const sb = sampleBuild(job, type, sampleLevel, data, rs);
+      if (!sb) continue;
+      const eq = equivalences(sb.char, rs, sb.spec);
+      const magic = eq.magic;
+      const rule = rs.weapons[type];
+      const act = magic ? "—" : ["bow", "crossbow", "claw"].includes(type) ? "shoot" : "mixed";
+      const W = magic ? "—" : n2(rule.mult[act as "shoot" | "mixed"]?.[0]?.value ?? 0);
+      const p = magic ? "INT" : rule.primary;
+      rows.push(`<tr class="${job.id === currentJob().id ? "sel" : ""}">
+        <th scope="row">${esc(job.label)}</th>
+        <td><span class="namecell">${iconOf(sb.weapon, 24)}${esc(rule.label)}</span></td>
+        <td class="num">${W}</td>
+        <td>${esc(p)}${magic ? "" : ` / ${esc(rule.secondary.join("+"))}`}</td>
+        <td class="small">${esc(sb.weapon.name)} · ${esc(p)} ${sb.char.stats[p as StatName]} · ${magic ? `M.ATK ${sb.char.totalMatk}` : `W.ATK ${sb.char.totalWatk}`}</td>
+        <td class="num"><b>${eq.perWatk !== null ? n1(eq.perWatk) : "–"}</b> ${esc(p)}</td>
+        <td class="num">${eq.perSecondary !== null ? `${n1(eq.perSecondary)} ${esc(rule.secondary[0]!)}` : "–"}</td>
+        <td class="num">${eq.perCrit !== null ? `${n2(eq.perCrit)} ${magic ? "M.ATK" : "W.ATK"}` : "–"}</td>
+      </tr>`);
+    }
+  }
+
+  const sections: Array<[string, string]> = [
+    ["f-phys", tr("Damage vật lý", "Physical damage")], ["f-magic", tr("Damage phép", "Magic damage")], ["f-mob", tr("Phía quái", "Monster side")],
+    ["f-kill", tr("Số hit để hạ", "Hits to kill")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
+    ["f-scroll", tr("Sớ", "Scrolls")], ["f-recs", tr("Ưu tiên đồ", "Gear priorities")], ["f-unknown", tr("Chưa chắc", "Unsure")],
+  ];
+
+  root.innerHTML = `
+  <div class="card prose">
+    <div class="card-head"><div><h2>${tr("Công thức và quy đổi", "Formulas and conversions")}</h2>
+      <p class="desc">${tr(`Mọi công thức lấy từ ${link(MEOWDB_DMG, "MeowDB: Damage formulas")} (Classic World, khác bản v83 cũ), viết lại trong code của trang. Số đã kiểm chứng trong game được ghi rõ.`, `Every formula comes from ${link(MEOWDB_DMG, "MeowDB: Damage formulas")} (Classic World, not the old v83), rewritten in this page's code. Numbers checked in game are marked.`)}</p></div></div>
+    <nav class="toc" aria-label="${esc(tr("Mục lục", "Contents"))}">${sections.map(([id, l]) => `<a href="#formulas" data-go="${id}">${esc(l)}</a>`).join("")}</nav>
+
+    <section id="f-phys">
+      <h3>${tr("Damage vật lý (mỗi hit, trước khi tính quái)", "Physical damage (per hit, before the monster)")}</h3>
+      <pre>MAX = S × W.ATK × (1.0 + (${tr("Chính", "Main")} × W + ${tr("Phụ", "Second")}) / 100 + AP / 50)
+MIN = S × W.ATK × (0.8 + (${tr("Chính", "Main")} × M × W + ${tr("Phụ", "Second")}) / 100 + AP / 50)
+M   = (Mastery / 10 + 0.1) × 0.7       → mastery 10 = 0.77, ${tr("chưa có", "none")} = 0.07</pre>
+      <ul>
+        <li>${tr("<b>S</b> = % damage của skill / 100 (đánh thường = 1). <b>W</b> = hệ số vũ khí theo kiểu đánh (bảng bên dưới).", "<b>S</b> = skill damage % / 100 (basic attack = 1). <b>W</b> = weapon multiplier for the attack type (table below).")}</li>
+        <li>${tr("<b>Chính / Phụ</b> theo vũ khí, không theo nghề: kiếm, rìu, chùy, thương, giáo, đũa/gậy đánh thường → STR / DEX; cung, nỏ → DEX / STR; dao găm, vuốt → LUK / STR + DEX.", "<b>Main / second</b> stats follow the weapon, not the job: swords, axes, blunts, spears, polearms, wands/staves swung → STR / DEX; bows, crossbows → DEX / STR; daggers, claws → LUK / STR + DEX.")}</li>
+        <li>${tr("Mỗi hit gồm <b>2 lần roll độc lập</b>: một trong khoảng 0.8–1.0, một cho mastery. Vì vậy damage dồn về giữa, không chia đều từ min tới max.", "Each hit is <b>two independent rolls</b>: one in 0.8–1.0 and one for mastery. So damage bunches toward the middle instead of spreading evenly from min to max.")}</li>
+        <li>${tr("Đánh cận bằng vũ khí tầm xa (quái áp sát, Power Knockback): W = 1.0 và mẫu số 300 thay cho 100.", "Ranged weapons hitting up close (monster on top of you, Power Knockback): W = 1.0 and divisor 300 instead of 100.")}</li>
+        <li>${tr("Dải <b>ATTACK</b> trong bảng nhân vật = MIN–MAX của đánh thường, làm tròn xuống. Đã khớp đúng với game: 637–815 (DEX 312, STR 40, W.ATK 83, nỏ W = 2.7) và 585–747 (DEX 304, W = 2.5 trước 9/12).", "The <b>ATTACK</b> range in the stat window = basic attack MIN–MAX, rounded down. It matches the game exactly: 637–815 (DEX 312, STR 40, W.ATK 83, crossbow W = 2.7) and 585–747 (DEX 304, W = 2.5 before Dec 9).")}</li>
+      </ul>
+      <p>${tr("Build của bạn", "Your build")}: ${esc(currentJob().label)}, ${esc(rs.weapons[myChar.weapon].label)}, mastery ${myChar.masteryLevel} → M = ${n2(masteryFactor(myChar.masteryLevel, rs))}.</p>
+    </section>
+
+    <section id="f-magic">
+      <h3>${tr("Damage phép", "Magic damage")}</h3>
+      <pre>${tr("Phép tổng", "Magic total")} = floor(INT / 2) + M.ATK
+MAX = S × ${tr("Phép tổng", "Magic total")} × (1 + INT / 125)
+MIN = S × ${tr("Phép tổng", "Magic total")} × (1 + INT × M / 125)</pre>
+      <ul>
+        <li>${tr("<b>S</b> = Basic Attack của phép / 100 (Cold Beam lv 30 = 180 → 1.8). Mastery lấy từ chính skill phép.", "<b>S</b> = the spell's Basic Attack / 100 (Cold Beam lv 30 = 180 → 1.8). Mastery comes from the spell itself.")}</li>
+        <li>${tr("W.ATK và hệ số vũ khí không ảnh hưởng damage phép. Damage phép là một lần roll đều từ min tới max.", "W.ATK and weapon multipliers do nothing for spells. Spell damage is one even roll from min to max.")}</li>
+      </ul>
+    </section>
+
+    <section id="f-mob">
+      <h3>${tr("Phía quái (áp dụng theo thứ tự)", "Monster side (in this order)")}</h3>
+      <pre>× 100 / (DEF + 100)                  ${tr("DEF = WDEF (vật lý) hoặc MDEF (phép), cắt phần lẻ", "DEF = WDEF (physical) or MDEF (magic), truncated")}
+× ${tr("chênh level", "level gap")}                        ${tr("quái cao hơn 1–9 lv: 1 / (1 + chênh² × 0.005); từ 10 lv: 1 / (1 + chênh × 0.05)", "monster 1–9 levels higher: 1 / (1 + gap² × 0.005); 10+: 1 / (1 + gap × 0.05)")}
+× ${tr("nguyên tố (phép)", "element (magic)")}                   ${tr("miễn nhiễm 0 · kháng 0.75 · thường 1 · yếu 1.25", "immune 0 · strong 0.75 · neutral 1 · weak 1.25")}
+× ${tr("xuyên mục tiêu (Iron Arrow)", "pierce (Iron Arrow)")}        ${tr("mục tiêu thứ i: 0.8^i (hoặc −20%/con, chưa chắc)", "target i: 0.8^i (or −20% per target, unsure)")}
+× crit                               ${tr("khi crit: × CRIT. DAMAGE%; kỳ vọng: 1 + tỉ lệ × (CRIT. DAMAGE% − 100%)", "on a crit: × CRIT. DAMAGE%; expected: 1 + rate × (CRIT. DAMAGE% − 100%)")}
+→ ${tr("cắt phần lẻ, giới hạn 1 – 99,999", "truncate, clamp to 1 – 99,999")}</pre>
+      <p class="hint">${tr("CRIT. DAMAGE trong bảng nhân vật đã gồm 20% gốc. Ví dụ Crossbowman: 20% gốc + 15% Critical Shot + 20% Crossbow Mastery + 2% bông tai = 57% → hiện 157%.", "CRIT. DAMAGE in the stat window already includes the base 20%. Crossbowman example: 20% base + 15% Critical Shot + 20% Crossbow Mastery + 2% earrings = 57% → shows 157%.")}</p>
+    </section>
+
+    <section id="f-kill">
+      <h3>${tr("Số hit để hạ và mốc", "Hits to kill and goals")}</h3>
+      <ul>
+        <li>${tr("Xác suất hạ trong N lần dùng = xác suất tổng damage của N lần ≥ HP. Trang tính <b>chính xác</b> bằng cách cộng dồn phân bố damage từng hit (crit roll riêng mỗi hit), không ước lượng bằng trung bình.", "Chance to kill within N casts = chance that N casts total at least the HP. The page computes it <b>exactly</b> by adding up the per-hit damage distribution (crit rolled per hit), not from averages.")}</li>
+        <li>${tr("“Chắc chắn” = N × damage thấp nhất ≥ HP (không cần crit). “9/10 lần” và “một nửa” dùng phân bố.", "“Always” = N × the lowest damage ≥ HP (no crit needed). “9 in 10” and “half” use the distribution.")}</li>
+        <li>${tr("Kế hoạch sớ đổi mọi chỉ số ra W.ATK (hoặc M.ATK) <b>theo đúng mốc đang chọn</b>: với mốc “chắc chắn”, crit không có giá trị vì không đổi damage thấp nhất.", "The scroll planner turns every stat into W.ATK (or M.ATK) <b>for the goal you picked</b>: for “always”, crit is worth nothing because it does not raise the lowest hit.")}</li>
+        <li>${tr("Chưa tính tỉ lệ trượt (accuracy vs avoid).", "Misses (accuracy vs avoid) are not included yet.")}</li>
+      </ul>
+    </section>
+
+    <section id="f-weapon">
+      <h3>${tr("Hệ số vũ khí (W)", "Weapon multipliers (W)")} – ${esc(tx(rs.patch))}</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Hệ số vũ khí", "Weapon multipliers"))}"><table class="dt">
+        <thead><tr><th scope="col">${tr("Vũ khí", "Weapon")}</th><th scope="col">${tr("Chính / Phụ", "Main / second")}</th><th scope="col" class="num">${tr("Chém", "Swing")}</th><th scope="col" class="num">${tr("Đâm", "Stab")}</th><th scope="col" class="num">${tr("Bắn", "Shoot")}</th><th scope="col" class="num">${tr("Trộn", "Mixed")}</th></tr></thead>
+        <tbody>${types.map((t) => `<tr><th scope="row">${esc(rs.weapons[t].label)}</th><td>${esc(rs.weapons[t].primary)} / ${esc(rs.weapons[t].secondary.join("+"))}</td>
+          ${(["swing", "stab", "shoot", "mixed"] as const).map((a) => multCell(rs, t, a, prev)).join("")}</tr>`).join("")}</tbody>
+        <caption>${tr(`Ô tô màu = đổi so với ${esc(tx(prev.patch))}. Rê chuột hoặc chọn ô để xem nguồn.`, `Shaded cells changed since ${esc(tx(prev.patch))}. Hover or focus a cell for its source.`)}</caption>
+      </table></div>
+      <p class="hint" style="margin-top:8px">${tr("Nexon không công bố số; số mới lấy từ", "Nexon publishes no numbers; new values come from")} ${link("https://meowdb.com/msclassic/patch-notes/2026-12-09", tr("phân tích patch 9/12 của MeowDB", "MeowDB's Dec 9 patch analysis"))}${tr(", riêng nỏ đã đối chiếu bằng dải ATTACK trong game.", "; the crossbow value is checked against the in-game ATTACK range.")}
+      ${RULESETS.map((r) => `${esc(r.id)}: ${esc(tx(r.notes))}`).join(" ")}</p>
+    </section>
+
+    <section id="f-equiv">
+      <h3>${tr("Quy đổi chỉ số ra W.ATK / M.ATK", "Stats in W.ATK / M.ATK terms")}</h3>
+      <div class="me">
+        ${mySkill ? iconOf(mySkill, 32) : ""}
+        <div><b>${tr("Build của bạn", "Your build")}</b> (${esc(mySkill?.name ?? tr("đánh thường", "basic attack"))}):
+        ${myEq.perWatk !== null ? `1 ${myEq.magic ? "M.ATK" : "W.ATK"} ≈ <b>${n1(myEq.perWatk)} ${esc(myPrimary)}</b>` : "–"}
+        ${myEq.perSecondary !== null ? ` · 1 ${esc(myPrimary)} ≈ ${n1(myEq.perSecondary)} ${esc(mySecondary.split("+")[0]!)}` : ""}
+        ${myEq.perCrit !== null ? ` · 1% crit ≈ ${n2(myEq.perCrit)} ${myEq.magic ? "M.ATK" : "W.ATK"}` : ""}</div>
+      </div>
+      <p style="margin-top:10px">${tr("Tỉ lệ này <b>không cố định</b>: chỉ số chính càng cao thì W.ATK càng đáng giá. Bảng dưới tính cho build mẫu ở level", "These rates <b>are not fixed</b>: the higher the main stat, the more each W.ATK is worth. The table uses a sample build at level")}
+        <select id="eq-level" class="input" style="width:auto;display:inline-block;min-height:36px" aria-label="${esc(tr("Level build mẫu", "Sample build level"))}">${[30, 50, 70].map((l) => `<option ${l === sampleLevel ? "selected" : ""}>${l}</option>`).join("")}</select>.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Quy đổi theo class", "Conversions by class"))}" style="margin-top:10px"><table class="dt sticky-first">
+        <thead><tr><th scope="col">${tr("Nghề", "Job")}</th><th scope="col">${tr("Vũ khí", "Weapon")}</th><th scope="col" class="num">W</th><th scope="col">${tr("Chính / Phụ", "Main / second")}</th><th scope="col">${tr("Build mẫu", "Sample build")}</th><th scope="col" class="num">1 W.ATK (M.ATK) =</th><th scope="col" class="num">${tr("1 chỉ số chính =", "1 main stat =")}</th><th scope="col" class="num">1% crit =</th></tr></thead>
+        <tbody>${rows.join("")}</tbody>
+        <caption>${tr("Ước tính: dồn hết AP vào chỉ số chính sau khi đủ yêu cầu vũ khí, đồ cộng khoảng level/2 chỉ số chính, găng +5 W.ATK, mastery max, crit gốc 5% / 120%. Vũ khí mạnh nhất có trong dữ liệu ở level đó. Tính bằng đánh thường (nghề phép: phép chính) vào quái không DEF.", "Estimates: all AP into the main stat after weapon requirements, gear adds about level/2 main stat, gloves +5 W.ATK, max mastery, base crit 5% / 120%. Best weapon in the data at that level. Basic attack (mages: main spell) against a monster with no DEF.")}</caption>
+      </table></div>
+    </section>
+
+    <section id="f-scroll">
+      <h3>${tr("Sớ: món nào nhận chỉ số gì", "Scrolls: which item takes which stat")}</h3>
+      ${scrollMatrix(data)}
+      <p class="hint" style="margin-top:8px">${tr("Giá và kế hoạch đập nằm ở tab Kế hoạch sớ.", "Prices and plans are in the Scroll planner tab.")}</p>
+    </section>
+
+    <section id="f-recs">
+      <h3>${tr("Ưu tiên đồ theo nghề", "Gear priorities by job")}</h3>
+      <p class="hint">${tr("Tóm tắt bằng lời của trang này từ các guide của NiaDB (MeowDB). Bấm tên nghề để mở guide gốc. Ngày là ngày cập nhật của guide lúc đọc.", "Summarised in this page's own words from NiaDB (MeowDB) guides. Click a job to open the original. The date is the guide's own update date when read.")}</p>
+      <div class="recs" style="margin-top:10px">${RECS.map((r) => `
+        <article class="rec ${r.jobId === currentJob().id ? "on" : ""}">
+          <h4>${link(r.source, r.title)} <span class="muted small">${tr("guide", "guide")} ${esc(r.updated)}</span></h4>
+          <dl>
+            <dt>AP</dt><dd>${esc(tx(r.ap))}</dd>
+            <dt>${tr("Vũ khí", "Weapon")}</dt><dd>${esc(tx(r.weapons))}</dd>
+            <dt>${tr("Sớ", "Scrolls")}</dt><dd>${esc(tx(r.scrolls))}</dd>
+            <dt>${tr("Lưu ý", "Note")}</dt><dd>${esc(tx(r.extra))}</dd>
+          </dl>
+        </article>`).join("")}</div>
+      <p class="hint" style="margin-top:10px">${tr("Nghề 1 (lv 1–30)", "First job (lv 1–30)")}: ${JOB1_GUIDES.map((g) => link(g.url, g.title)).join(" · ")}. ${tr("Thêm", "Also")}: ${link("https://meowdb.com/msclassic/npc-shops/item-efficiency", tr("Best Buy Guide (đồ shop NPC lợi nhất theo nghề)", "Best Buy Guide (best NPC shop gear by job)"))}.</p>
+      <p class="hint">${tr("Điểm chung của mọi guide: <b>găng ưu tiên sớ Attack (hoặc Magic Attack) hơn Crit Rate</b>, và chỉ cộng chỉ số phụ vừa đủ yêu cầu đồ.", "What every guide agrees on: <b>gloves take Attack (or Magic Attack) scrolls over Crit Rate</b>, and the second stat only goes up to gear requirements.")}</p>
+    </section>
+
+    <section id="f-unknown">
+      <h3>${tr("Chưa chắc / chưa có", "Unsure or missing")}</h3>
+      <ul>
+        <li>${tr("Hệ số sau 9/12 của kiếm 1 tay, rìu/chùy 1 tay, đũa/gậy chưa có ảnh chụp game để đối chiếu (đang dùng số MeowDB).", "Post-Dec 9 multipliers for 1H swords, 1H axes/blunts and wands/staves have no screenshot check yet (MeowDB values used).")}</li>
+        <li>${tr("Cách giảm damage của Iron Arrow ở mục tiêu sau (0.8^i hay −20%/con): trang hiện cả hai.", "How Iron Arrow falls off on later targets (0.8^i or −20% each): both are shown.")}</li>
+        <li>${tr("Tỉ lệ đánh trúng quái chưa tính vào số lần đánh.", "Hit chance is not part of the cast counts yet.")}</li>
+        <li>${tr("Final Attack, Arrow Bomb, Poison Breath chưa đủ dữ liệu để tính.", "Final Attack, Arrow Bomb and Poison Breath lack data.")}</li>
+      </ul>
+    </section>
+  </div>`;
+
+  root.querySelector<HTMLSelectElement>("#eq-level")?.addEventListener("change", (e) => {
+    sampleLevel = Number((e.target as HTMLSelectElement).value);
+    saveView({ sampleLevel });
+    renderFormulas(root, data);
+    root.querySelector("#f-equiv")?.scrollIntoView();
+  });
+  root.querySelectorAll<HTMLAnchorElement>("[data-go]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    root.querySelector(`#${a.dataset.go}`)?.scrollIntoView({ behavior: "smooth" });
+  }));
+}

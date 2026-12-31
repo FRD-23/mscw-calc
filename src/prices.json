@@ -1,0 +1,128 @@
+{
+  "note": "Scroll prices in mesos, entered by hand from public price trackers. The site shows the average of the sources that have a value. Edit on the site (saved in your browser) and use 'Copy JSON' to paste updates here.",
+  "sources": [
+    {
+      "id": "mesowatch",
+      "name": "meso.watch",
+      "url": "https://meso.watch",
+      "what": "Typical price"
+    },
+    {
+      "id": "niadb",
+      "name": "NiaDB Market",
+      "url": "https://meowdb.com/msclassic/price-check",
+      "what": "Price check (median)"
+    },
+    {
+      "id": "npc",
+      "name": "NPC",
+      "url": "https://meowdb.com/msclassic/npc-shops",
+      "what": "NPC shop (needs a citizenship rank; account-shared copy)"
+    }
+  ],
+  "prices": {
+    "2040800": {
+      "mesowatch": 450000,
+      "date": "2026-12-12"
+    },
+    "2040801": {
+      "mesowatch": 2050000,
+      "date": "2026-12-12",
+      "note": "meso.watch about 2.0M–2.1M (2026-12-12); NiaDB Free Market 2,649,999 (2026-12-31)",
+      "niadb": 2649999,
+      "niadb_date": "2026-12-31"
+    },
+    "2040802": {
+      "mesowatch": 1000000,
+      "date": "2026-12-12",
+      "note": "about 1M"
+    },
+    "2040508": {
+      "mesowatch": 85000,
+      "date": "2026-12-12"
+    },
+    "2040509": {
+      "mesowatch": 452000,
+      "date": "2026-12-12"
+    },
+    "2040510": {
+      "mesowatch": 29000,
+      "date": "2026-12-12"
+    },
+    "2041012": {
+      "mesowatch": 120000,
+      "date": "2026-12-12"
+    },
+    "2041013": {
+      "mesowatch": 480000,
+      "date": "2026-12-12"
+    },
+    "2041014": {
+      "mesowatch": 69900,
+      "date": "2026-12-12"
+    },
+    "2041015": {
+      "mesowatch": 345000,
+      "date": "2026-12-12"
+    },
+    "2040304": {
+      "mesowatch": 38900,
+      "date": "2026-12-12"
+    },
+    "2040305": {
+      "mesowatch": 120000,
+      "date": "2026-12-12"
+    },
+    "2040306": {
+      "mesowatch": 30000,
+      "date": "2026-12-12"
+    },
+    "2040307": {
+      "mesowatch": 246000,
+      "date": "2026-12-12",
+      "note": "low data (3 sales)"
+    },
+    "2040816": {
+      "npc": 100000,
+      "date": "2026-12-31",
+      "where": "Flint (Henesys) / Ben (Kerning) · Guardian of the Village+",
+      "note": "NiaDB 31/12: 100,000; Oct copy: 40,000"
+    },
+    "2040817": {
+      "npc": 100000,
+      "date": "2026-12-31",
+      "where": "Flint (Henesys) / Ben (Kerning) · Guardian of the Village+",
+      "note": "NiaDB 31/12: 100,000; Oct copy: 40,000"
+    },
+    "2040520": {
+      "npc": 40000,
+      "date": "2026-10-27",
+      "where": "Flint (Henesys) · Distinguished Citizen+",
+      "note": "Oct copy of NiaDB NPC shops"
+    },
+    "2040521": {
+      "npc": 40000,
+      "date": "2026-10-27",
+      "where": "Flint (Henesys) · Distinguished Citizen+",
+      "note": "Oct copy of NiaDB NPC shops"
+    },
+    "2040522": {
+      "npc": 40000,
+      "date": "2026-10-27",
+      "where": "Ben (Kerning)",
+      "note": "Oct copy of NiaDB NPC shops"
+    },
+    "2040523": {
+      "npc": 40000,
+      "date": "2026-10-27",
+      "where": "Ben (Kerning)",
+      "note": "Oct copy of NiaDB NPC shops"
+    },
+    "2040324": {
+      "npc": 40000,
+      "date": "2026-10-27",
+      "where": "Flint (Henesys) · Helpful Stranger+",
+      "note": "Oct copy of NiaDB NPC shops"
+    }
+  }
+}
