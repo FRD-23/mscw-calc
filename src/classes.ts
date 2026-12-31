@@ -45,6 +45,12 @@ export function masteryLevelFor(skill: SkillData | undefined, skillLevel: number
   return lv?.mastery ?? 0;
 }
 
+/** Attack Power a weapon mastery adds on its own (Claw Mastery: +20 at level 20). */
+export function masteryAttackPower(skill: SkillData | undefined, skillLevel: number): number {
+  if (skill?.name !== "Claw Mastery" || skillLevel <= 0) return 0;
+  return skill.levels[Math.min(skill.levels.length, skillLevel) - 1]?.x ?? 0;
+}
+
 const SWORDS: WeaponType[] = ["sword1h", "sword2h"];
 const AXES: WeaponType[] = ["axe1h", "axe2h"];
 const BLUNTS: WeaponType[] = ["blunt1h", "blunt2h"];

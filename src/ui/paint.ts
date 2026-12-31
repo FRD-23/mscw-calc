@@ -9,7 +9,7 @@
 //   text, cursor, phone keyboard and half-composed word (Telex) stay intact.
 
 /** Attributes that name a control, for finding it again in the new HTML. */
-const NAMES = ["data-k", "data-slot", "data-conf", "data-budget", "data-strat", "data-casts", "data-buff", "data-buff-lv", "data-item", "data-weak", "data-sort", "data-id"];
+const NAMES = ["data-k", "data-slot", "data-conf", "data-budget", "data-level", "data-goal", "data-casts", "data-buff", "data-buff-lv", "data-item", "data-weak", "data-sort", "data-id"];
 
 const typing = new WeakSet<EventTarget>(); // controls holding text that is not committed yet
 

@@ -1,12 +1,11 @@
 // One attack (basic attack or a skill) against one monster: per-hit damage,
-// damage per cast and casts-to-kill. When sources disagree on a number (weapon
-// multiplier, pierce falloff), every alternative is computed and returned as a
-// variant, so the UI can warn and show both.
+// damage per cast and the bounds of casts-to-kill. When sources disagree on a
+// number (weapon multiplier, pierce falloff), every alternative is computed and
+// returned as a variant, so the UI can warn and show both.
 
 import {
-  critHitMultiplier, defenseMultiplier, elementMultiplier, expectedCritMultiplier, finalClamp,
-  hasAction, levelGapMultiplier, magicRange, physicalRange, pierceMultiplier,
-  primaryAndSecondary, weaponMultipliers,
+  actionOdds, basicAction, critHitMultiplier, defenseMultiplier, elementMultiplier, expectedCritMultiplier, finalClamp,
+  hasAction, levelGapMultiplier, magicRange, physicalRange, pierceMultiplier, weaponMultipliers,
 } from "./formulas";
 import { T } from "./text";
 import type {
@@ -16,11 +15,8 @@ import type {
 export interface AttackSpec {
   skill?: SkillInfo; // undefined = basic attack
   skillLevel: number; // 1-based
-  meleeAction?: Action; // for melee skills/basic attack: swing, stab or mixed
+  meleeAction?: Action; // for melee skills/basic attack: natural (default), swing, stab or mixed
   targetIndex?: number; // 0 = first target hit (pierce only)
-  pierceMode?: PierceMode;
-  multIndex?: number;
-  simulate?: boolean; // run the Monte Carlo for expected casts (default true)
 }
 
 export interface AttackNumbers {
@@ -30,22 +26,20 @@ export interface AttackNumbers {
   perHit: { min: number; avg: number; maxNoCrit: number; maxCrit: number; expected: number };
   hitsPerCast: number;
   perCast: { min: number; expected: number; max: number };
-  castsToKill: { best: number; worst: number; expected: number | null; p90: number | null };
+  castsToKill: { best: number; worst: number };
   mpCost: number;
   terms: Record<string, number>;
 }
 
 /**
  * The random model behind one hit, for exact probability maths (kill chances).
- * Raw damage before the monster = base + a·U1 + b·U2 with U1, U2 independent
- * uniform on [0, 1] (physical: the 0.8–1.0 roll and the mastery roll; magic:
- * one roll, b = 0). Each hit is then × mod, × critHit on a crit, truncated and
- * clamped to [cap.min, cap.max].
+ * One of `parts` is rolled (a swing or a stab); raw damage before the monster is
+ * then base + a·U1 + b·U2 with U1, U2 independent uniform on [0, 1] (physical:
+ * the 0.8–1.0 roll and the mastery roll; magic: one roll, b = 0). Each hit is
+ * × mod, × critHit on a crit, truncated and clamped to [cap.min, cap.max].
  */
 export interface HitModel {
-  base: number;
-  a: number;
-  b: number;
+  parts: Array<{ p: number; base: number; a: number; b: number }>;
   mod: number;
   critRate: number; // 0..1
   critHit: number;
@@ -64,44 +58,36 @@ export function resolveOverride(rs: Ruleset, skill?: SkillInfo): SkillOverride {
   return skill ? rs.skillOverrides[String(skill.id)] ?? {} : {};
 }
 
-/** Pick the attack action from the skill type, overrides and weapon. */
-export function resolveAction(char: CharacterInput, rs: Ruleset, spec: AttackSpec): { action: Action; warnings: Text[] } {
-  const warnings: Text[] = [];
+/** How this attack uses the weapon: fixed by the skill, else shooting, else the reader's choice. */
+export function resolveAction(char: CharacterInput, rs: Ruleset, spec: AttackSpec): Action {
   const ov = resolveOverride(rs, spec.skill);
-  if (ov.action) return { action: ov.action, warnings };
-  const isRanged = RANGED.includes(char.weapon);
-  if (spec.skill?.projectile) {
-    if (!isRanged) warnings.push(T(`${spec.skill.name} cần cung, nỏ hoặc vuốt (claw).`, `${spec.skill.name} needs a bow, crossbow or claw.`));
-    return { action: "shoot", warnings };
-  }
-  if (!spec.skill && isRanged) return { action: "shoot", warnings };
-  const wanted = spec.meleeAction ?? "mixed";
-  if (hasAction(rs, char.weapon, wanted)) return { action: wanted, warnings };
-  return { action: hasAction(rs, char.weapon, "stab") ? "stab" : "swing", warnings };
+  if (ov.action) return ov.action;
+  if (spec.skill?.projectile) return "shoot";
+  if (!spec.skill && RANGED.includes(char.weapon)) return basicAction(char.weapon);
+  const wanted = spec.meleeAction ?? "natural";
+  if (wanted === "natural" || hasAction(rs, char.weapon, wanted)) return wanted;
+  return hasAction(rs, char.weapon, "stab") ? "stab" : "swing";
 }
 
 /** Why this attack cannot be made with this weapon; null when it can. */
 function weaponProblem(char: CharacterInput, rs: Ruleset, spec: AttackSpec): Text | null {
-  if (spec.skill?.kind === "magic" || hasAction(rs, char.weapon, resolveAction(char, rs, spec).action)) return null;
+  if (spec.skill?.kind === "magic") return null;
+  if (actionOdds(rs, char.weapon, resolveAction(char, rs, spec)).every((o) => hasAction(rs, char.weapon, o.action))) return null;
   const weapon = rs.weapons[char.weapon].label;
   const name = spec.skill?.name;
   return T(`${name ?? "Đánh thường"} không dùng được với ${weapon}.`, `${name ?? "The basic attack"} cannot be used with ${weapon}.`);
 }
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Why nothing can be computed; null when it can. */
+function problem(char: CharacterInput, rs: Ruleset, spec: AttackSpec): Text | null {
+  const ov = resolveOverride(rs, spec.skill);
+  if (ov.unsupported) return ov.unsupported;
+  if (char.totalWatk <= 0 && spec.skill?.kind !== "magic") return T("W.ATK phải lớn hơn 0.", "W.ATK must be above 0.");
+  return weaponProblem(char, rs, spec);
 }
 
 interface Built {
   range: { min: number; max: number; avg: number; terms: Record<string, number> };
-  sample: (rand: () => number) => number;
   model: HitModel;
   mods: AttackNumbers["mods"];
   lv: NonNullable<SkillInfo["levels"][number]>;
@@ -117,52 +103,41 @@ function build(
   const isMagic = spec.skill?.kind === "magic";
 
   let range: Built["range"];
-  let sample: Built["sample"];
-  let a: number;
-  let b: number;
+  let parts: HitModel["parts"];
   if (isMagic) {
     if (!lv.mad) return T("Skill này không có chỉ số Basic Attack trong dữ liệu client.", "This skill has no Basic Attack value in the client data.");
     range = magicRange(char, rs, lv.mad, lv.mastery ?? 0);
-    const r = range;
-    sample = (rand) => r.min + (r.max - r.min) * rand();
-    a = r.max - r.min;
-    b = 0;
+    parts = [{ p: 1, base: range.min, a: range.max - range.min, b: 0 }];
   } else {
     const skillPct = spec.skill ? lv.damage ?? 0 : 100;
     if (spec.skill && !skillPct) return T("Skill này không gây damage trực tiếp (hoặc thiếu dữ liệu % damage).", "This skill deals no direct damage (or its damage % is missing).");
-    const { action } = resolveAction(char, rs, spec);
-    range = physicalRange(char, rs, {
-      action, skillPct, weaponMult: ov.weaponMult, fixedMastery: ov.fixedMastery, multIndex,
-    });
-    const t = range.terms;
-    const { primary, secondary } = primaryAndSecondary(char, rs);
     const c = rs.constants;
-    const ap = (char.attackPower ?? 0) / t.apDiv!;
-    // Kept exactly as before so the seeded Monte Carlo gives the same numbers.
-    sample = (rand) => {
-      const B = c.minBase + (c.maxBase - c.minBase) * rand();
-      const Q = primary * t.M! + (primary - primary * t.M!) * rand();
-      return t.S! * char.totalWatk * (B + (Q * t.W! + secondary) / t.statDiv! + ap);
+    const rolls = actionOdds(rs, char.weapon, resolveAction(char, rs, spec)).map(({ action, p }) => {
+      const r = physicalRange(char, rs, { action, skillPct, weaponMult: ov.weaponMult, fixedMastery: ov.fixedMastery, multIndex });
+      const a = r.terms.S! * char.totalWatk * (c.maxBase - c.minBase);
+      return { p, r, a, b: r.max - r.min - a };
+    });
+    parts = rolls.map(({ p, r, a, b }) => ({ p, base: r.min, a, b }));
+    range = {
+      min: Math.min(...rolls.map((x) => x.r.min)),
+      max: Math.max(...rolls.map((x) => x.r.max)),
+      avg: rolls.reduce((s, x) => s + x.p * x.r.avg, 0),
+      terms: { ...rolls[0]!.r.terms, W: rolls.reduce((s, x) => s + x.p * x.r.terms.W!, 0) },
     };
-    a = t.S! * char.totalWatk * (c.maxBase - c.minBase);
-    b = (t.S! * char.totalWatk * primary * (1 - t.M!) * t.W!) / t.statDiv!;
   }
 
   const defense = defenseMultiplier(isMagic ? monster.mdef : monster.wdef);
   const levelGap = levelGapMultiplier(monster.level, char.level, rs);
   const element = elementMultiplier(monster, isMagic ? ov.element : undefined, rs);
   const pierce = ov.pierce ? pierceMultiplier(spec.targetIndex ?? 0, pierceMode) : 1;
-  const mod = defense * levelGap * element * pierce;
   const critHit = critHitMultiplier(char.critDamagePct);
-  const critExpected = expectedCritMultiplier(char.critRatePct, char.critDamagePct);
-  const critRate = Math.max(0, Math.min(100, char.critRatePct)) / 100;
+  const critPct = ov.alwaysCrit ? 100 : Math.max(0, Math.min(100, char.critRatePct));
   const hitsPerCast = Math.max(1, lv.attackCount ?? 1) * Math.max(1, lv.bulletCount ?? 1);
 
   return {
     range,
-    sample,
-    model: { base: range.min, a, b, mod, critRate, critHit, hitsPerCast, cap: rs.constants.cap },
-    mods: { defense, levelGap, element, pierce, critExpected, critHit },
+    model: { parts, mod: defense * levelGap * element * pierce, critRate: critPct / 100, critHit, hitsPerCast, cap: rs.constants.cap },
+    mods: { defense, levelGap, element, pierce, critExpected: expectedCritMultiplier(critPct, char.critDamagePct), critHit },
     lv,
   };
 }
@@ -173,55 +148,22 @@ function compute(
 ): AttackNumbers | Text {
   const built = build(char, monster, rs, spec, multIndex, pierceMode);
   if ("vi" in built) return built;
-  const { range, sample, mods, lv, model } = built;
-  const mod = mods.defense * mods.levelGap * mods.element * mods.pierce;
-  const { critHit, critExpected } = mods;
-  const critRate = model.critRate;
+  const { range, mods, lv, model } = built;
+  const { mod, critRate, critHit, hitsPerCast, cap } = model;
 
+  // Cutting the decimals costs half a point on average.
+  const mean = (x: number, floor: number) => Math.min(cap.max, Math.max(floor, x - 0.5));
+  const min = finalClamp(range.min * mod * (critRate >= 1 ? critHit : 1), rs); // no plain hit exists at 100% crit
+  const maxNoCrit = finalClamp(range.max * mod, rs);
   const perHit = {
-    min: finalClamp(range.min * mod, rs),
-    avg: range.avg * mod,
-    maxNoCrit: finalClamp(range.max * mod, rs),
-    maxCrit: finalClamp(range.max * mod * critHit, rs),
-    expected: range.avg * mod * critExpected,
+    min,
+    avg: mean(range.avg * mod, finalClamp(range.min * mod, rs)),
+    maxNoCrit,
+    maxCrit: critRate > 0 ? finalClamp(range.max * mod * critHit, rs) : maxNoCrit,
+    expected: mean(range.avg * mod * mods.critExpected, min),
   };
-  const hitsPerCast = model.hitsPerCast;
-  const perCast = {
-    min: perHit.min * hitsPerCast,
-    expected: perHit.expected * hitsPerCast,
-    max: perHit.maxCrit * hitsPerCast,
-  };
-
+  const perCast = { min: perHit.min * hitsPerCast, expected: perHit.expected * hitsPerCast, max: perHit.maxCrit * hitsPerCast };
   const hp = Math.max(1, monster.hp);
-  const best = Math.ceil(hp / Math.max(1, perCast.max));
-  const worst = Math.ceil(hp / Math.max(1, perCast.min));
-
-  // Monte Carlo for the expected number of casts. Skipped when a kill needs too
-  // many hits to simulate quickly (bosses); the UI then shows HP / expected.
-  let expected: number | null = null;
-  let p90: number | null = null;
-  const hitsNeededRough = hp / Math.max(1, perHit.expected);
-  if (spec.simulate !== false && hitsNeededRough <= 2000) {
-    const rand = mulberry32(12345);
-    const trials = 2000;
-    const casts: number[] = [];
-    for (let t = 0; t < trials; t++) {
-      let left = hp;
-      let n = 0;
-      while (left > 0 && n < 100000) {
-        n++;
-        for (let h = 0; h < hitsPerCast && left > 0; h++) {
-          const crit = rand() < critRate;
-          left -= finalClamp(sample(rand) * mod * (crit ? critHit : 1), rs);
-        }
-      }
-      casts.push(n);
-    }
-    casts.sort((x, y) => x - y);
-    expected = casts.reduce((s, x) => s + x, 0) / trials;
-    p90 = casts[Math.floor(trials * 0.9)] ?? null;
-  }
-
   return {
     label,
     rangeBeforeMods: { min: range.min, max: range.max, avg: range.avg },
@@ -229,7 +171,7 @@ function compute(
     perHit,
     hitsPerCast,
     perCast,
-    castsToKill: { best, worst, expected, p90 },
+    castsToKill: { best: Math.ceil(hp / Math.max(1, perCast.max)), worst: Math.ceil(hp / Math.max(1, perCast.min)) },
     mpCost: lv.mpCon ?? 0,
     terms: range.terms,
   };
@@ -237,63 +179,41 @@ function compute(
 
 /** The random model of the main variant (first multiplier, first pierce rule). */
 export function hitModel(char: CharacterInput, monster: MonsterInput, rs: Ruleset, spec: AttackSpec): HitModel | null {
-  const ov = resolveOverride(rs, spec.skill);
-  if (ov.unsupported) return null;
-  if (char.totalWatk <= 0 && spec.skill?.kind !== "magic") return null;
-  if (weaponProblem(char, rs, spec)) return null;
+  if (problem(char, rs, spec)) return null;
   const built = build(char, monster, rs, spec, 0, rs.constants.pierceFalloff[0]!.value);
   return "vi" in built ? null : built.model;
 }
 
 export function computeAttack(char: CharacterInput, monster: MonsterInput, rs: Ruleset, spec: AttackSpec): AttackResult {
+  const reason = problem(char, rs, spec);
+  if (reason) return { ok: false, reason };
   const ov = resolveOverride(rs, spec.skill);
-  if (ov.unsupported) return { ok: false, reason: ov.unsupported };
-  if (char.totalWatk <= 0 && spec.skill?.kind !== "magic") return { ok: false, reason: T("W.ATK phải lớn hơn 0.", "W.ATK must be above 0.") };
-  const problem = weaponProblem(char, rs, spec);
-  if (problem) return { ok: false, reason: problem };
-
-  const { action, warnings } = spec.skill?.kind === "magic"
-    ? { action: "magic" as const, warnings: [] as Text[] }
-    : resolveAction(char, rs, spec);
+  const magic = spec.skill?.kind === "magic";
+  const action = magic ? "magic" as const : resolveAction(char, rs, spec);
+  const warnings: Text[] = [];
 
   const pierceModes = ov.pierce && (spec.targetIndex ?? 0) > 0 ? rs.constants.pierceFalloff : [rs.constants.pierceFalloff[0]!];
-  const mults = spec.skill?.kind === "magic" || ov.weaponMult !== undefined
+  const mults = magic || ov.weaponMult !== undefined
     ? [{ value: 0, source: "", confidence: "published" as const }]
-    : weaponMultipliers(rs, char.weapon, action as Action);
+    : weaponMultipliers(rs, char.weapon, actionOdds(rs, char.weapon, action as Action)[0]!.action);
 
   const results: AttackNumbers[] = [];
+  let failed: Text | null = null;
   mults.forEach((m, mi) => {
     pierceModes.forEach((p) => {
-      const vi: string[] = [];
-      const en: string[] = [];
-      if (mults.length > 1) { vi.push(`W ${m.value} (${m.source})`); en.push(`W ${m.value} (${m.source})`); }
-      if (pierceModes.length > 1) {
-        const rule = p.value === "compound08" ? "0.8^i" : null;
-        vi.push(`xuyên: ${rule ?? "−20%/mục tiêu"} (${p.source})`);
-        en.push(`pierce: ${rule ?? "−20% per target"} (${p.source})`);
-      }
-      const label = vi.length ? T(vi.join(", "), en.join(", ")) : MAIN_LABEL;
-      const r = compute(char, monster, rs, spec, mi, p.value, label);
-      if ("vi" in r) return;
-      results.push(r);
+      const why = [mults.length > 1 ? `W ${m.value} (${m.source})` : "", pierceModes.length > 1 ? `${p.note ?? p.value} (${p.source})` : ""].filter(Boolean).join(", ");
+      const r = compute(char, monster, rs, spec, mi, p.value, why ? T(why, why) : MAIN_LABEL);
+      if ("vi" in r) failed = r; else results.push(r);
     });
   });
-  if (results.length === 0) {
-    const r = compute(char, monster, rs, spec, 0, pierceModes[0]!.value, MAIN_LABEL);
-    return { ok: false, reason: "vi" in r ? r : T("Không tính được.", "Could not compute.") };
-  }
+  if (!results.length) return { ok: false, reason: failed ?? T("Không tính được.", "Could not compute.") };
 
   if (mults.length > 1) {
     const list = mults.map((m) => `${m.value} (${m.source})`).join(" vs ");
     warnings.push(T(`Các nguồn lệch nhau về hệ số vũ khí: ${list}. Đang hiện cả hai.`, `Sources disagree on the weapon multiplier: ${list}. Both are shown.`));
   }
-  for (const m of mults) {
-    if (m.confidence !== "verified" && m.confidence !== "published" && m.value) {
-      warnings.push(T(`Hệ số ${m.value} (${m.source}) mới ở mức "${m.confidence}", chưa đối chiếu trong game.`, `Multiplier ${m.value} (${m.source}) is only "${m.confidence}", not yet checked in game.`));
-    }
-  }
-  if (ov.pierce && pierceModes.length > 1 && (spec.targetIndex ?? 0) > 0) {
-    warnings.push(T("Cách giảm damage khi xuyên chưa được xác nhận: hiện cả hai cách tính.", "How pierce damage falls off is not confirmed: both rules are shown."));
+  if (pierceModes.length > 1) {
+    warnings.push(T("Các nguồn lệch nhau về cách giảm damage khi xuyên: hiện cả hai.", "Sources disagree on how pierce damage falls off: both are shown."));
   }
   if (ov.note) warnings.push(ov.note);
   return { ok: true, main: results[0]!, variants: results.slice(1), warnings, action };

@@ -2,7 +2,7 @@ import "./style.css";
 import { loadData, type GameData } from "./data";
 import { applyDocumentLang, getLang, onLangChange, setLang, tr, type Lang } from "./i18n";
 import { onStateChange, renderCalc, repairBuild } from "./ui/calc";
-import { $, esc, initTooltips, timeAgo } from "./ui/dom";
+import { $, esc, initTooltips, shortDate, timeAgo } from "./ui/dom";
 import { renderFormulas } from "./ui/formulas";
 import { renderMonsters } from "./ui/monsters";
 import { initPaint, paint, rerenderSoon } from "./ui/paint";
@@ -42,7 +42,8 @@ function renderChrome(): void {
   if (tabs !== tabsHtml) {
     tabsHtml = tabs;
     paint($("#tabs"), tabs);
-    document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "center" });
+    fadeTabs();
   }
   $("#main").setAttribute("aria-labelledby", `tab-${tab}`);
   document.querySelectorAll<HTMLButtonElement>("#lang button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === getLang())));
@@ -52,11 +53,19 @@ function renderChrome(): void {
   );
   document.title = `${tabLabel(tab)} · MSCW Damage Calculator`;
   if (data) {
-    $("#freshness").innerHTML = tr(
-      `Dữ liệu build <code>${esc(data.meta.clientBuild.slice(0, 8))}</code> · đổi lần cuối ${esc(timeAgo(data.meta.syncedAt))}${checkedAt ? ` · kiểm tra ${esc(timeAgo(checkedAt))}` : ""}${data.market ? ` · giá chợ ${esc(timeAgo(data.market.updatedAt))}` : ""}`,
-      `Data build <code>${esc(data.meta.clientBuild.slice(0, 8))}</code> · last changed ${esc(timeAgo(data.meta.syncedAt))}${checkedAt ? ` · checked ${esc(timeAgo(checkedAt))}` : ""}${data.market ? ` · market prices ${esc(timeAgo(data.market.updatedAt))}` : ""}`,
+    const day = (iso: string) => esc(shortDate(iso));
+    $("#freshness").textContent = tr(
+      `Dữ liệu game ${day(data.meta.dataUpdatedAt)}${checkedAt ? ` · kiểm tra ${timeAgo(checkedAt)}` : ""}${data.market ? ` · giá chợ ${day(data.market.updatedAt)}` : ""}`,
+      `Game data ${day(data.meta.dataUpdatedAt)}${checkedAt ? ` · checked ${timeAgo(checkedAt)}` : ""}${data.market ? ` · market prices ${day(data.market.updatedAt)}` : ""}`,
     );
   } else $("#freshness").textContent = tr("Đang tải dữ liệu…", "Loading data…");
+}
+
+/** Phones: the tab bar scrolls sideways; fade the side that hides more tabs. */
+function fadeTabs(): void {
+  const bar = $("#tabs");
+  bar.classList.toggle("more-left", bar.scrollLeft > 4);
+  bar.classList.toggle("more-right", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 4);
 }
 
 let shown: Tab | null = null; // the tab #main holds right now
@@ -98,9 +107,12 @@ function refreshSoon(): void {
 }
 
 function go(t: Tab, focusTab = false): void {
+  if (t !== tab) {
+    saveScroll(tab, window.scrollY); // the Back button returns to this spot
+    history.pushState(null, "", `${location.search}#${t}`);
+  }
   tab = t;
   saveView({ tab: t });
-  history.replaceState(null, "", `${location.search}#${t}`);
   render();
   window.scrollTo({ top: 0, behavior: "instant" });
   if (focusTab) document.getElementById(`tab-${t}`)?.focus();
@@ -129,16 +141,18 @@ async function start(): Promise<void> {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-lang]");
     if (b) setLang(b.dataset.lang as Lang);
   });
+  $("#tabs").addEventListener("scroll", fadeTabs, { passive: true });
+  window.addEventListener("resize", fadeTabs);
   onLangChange(refresh);
+  history.scrollRestoration = "manual"; // tabs are drawn by script: restoreScroll does it
   bootStart();
   try {
     data = await loadData(bootProgress);
     setMarket(data.market);
     repairBuild(data);
   } catch (e) {
-    bootFailed((e as Error).message);
-    $("#main").innerHTML = `<div class="notice bad"><span class="ic">!</span><div><p>${esc((e as Error).message)}</p>
-      <p class="hint">${tr("Chưa có dữ liệu: chạy <code>npm run sync</code> trước.", "No data yet: run <code>npm run sync</code> first.")}</p></div></div>`;
+    console.error(e);
+    bootFailed();
     return;
   }
   fetch("./data/status.json", { cache: "no-cache" })
@@ -150,8 +164,14 @@ async function start(): Promise<void> {
   onPricesChange(() => { if (tab === "planner") refreshSoon(); });
   window.addEventListener("hashchange", () => {
     const h = location.hash.slice(1) as Tab;
-    if (TAB_KEYS.includes(h) && h !== tab) { tab = h; saveView({ tab: h }); render(); }
+    if (!TAB_KEYS.includes(h) || h === tab) return;
+    tab = h;
+    saveView({ tab: h });
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    restoreScroll();
   });
+  history.replaceState(null, "", `${location.search}#${tab}`);
   render();
   void bootDone();
   restoreScroll();

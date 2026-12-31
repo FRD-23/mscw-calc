@@ -1,9 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  applyGain, castsAtConfidence, computeAttack, damageQuantile, gainEq, hitModel, killChance, killCurve,
-  planScrolls, quickPlan, requirement, RULESET_V3_0_0, sumUniformCdf,
-  type CharacterInput, type HitModel, type MonsterInput, type PlanItem, type SkillInfo,
+  applyGain, axisWeights, castsAtConfidence, computeAttack, damageQuantile, gainEq, hitModel, killChance, killChanceByScale, killCurve,
+  planReport, planScrolls, RULESET_V3_0_0, sumUniformCdf,
+  type CharacterInput, type HitModel, type MonsterInput, type PlanInput, type PlanItem, type SkillInfo,
 } from "../src/engine";
 
 const rs = RULESET_V3_0_0;
@@ -39,7 +39,7 @@ function mcKill(m: HitModel, hp: number, casts: number, trials = 60000): number 
   for (let t = 0; t < trials; t++) {
     let left = hp;
     for (let h = 0; h < casts * m.hitsPerCast; h++) {
-      const y = m.mod * (m.base + m.a * rand() + m.b * rand()) * (rand() < m.critRate ? m.critHit : 1);
+      const y = m.mod * (m.parts[0]!.base + m.parts[0]!.a * rand() + m.parts[0]!.b * rand()) * (rand() < m.critRate ? m.critHit : 1);
       left -= Math.trunc(Math.max(m.cap.min, Math.min(m.cap.max, y)));
     }
     if (left <= 0) ok++;
@@ -100,28 +100,22 @@ describe("kill chance", () => {
   });
 });
 
-describe("requirement", () => {
-  it("a goal that is already met needs nothing", () => {
-    const req = requirement(char(), MYEWOOD, rs, spec, 50, 0.9, ["incWAT", "incDEX"])!;
-    expect(req.need).toBe(0);
-    expect(req.pNow).toBe(1);
+describe("what a stat is worth", () => {
+  it("DEX is near the known 1 W.ATK ≈ 4.4 DEX", () => {
+    const w = axisWeights(char(), MYEWOOD, rs, spec, 3, { incWAT: 10, incDEX: 20, incCRT: 5 });
+    expect(1 / w.incDEX!).toBeGreaterThan(3.6);
+    expect(1 / w.incDEX!).toBeLessThan(5);
+    expect(w.incCRT).toBeGreaterThan(0);
   });
 
-  it("adding exactly `need` W.ATK reaches the goal; a bit less does not", () => {
-    const req = requirement(char(), MYEWOOD, rs, spec, 2, 0.9, ["incWAT", "incDEX", "incCRT"])!;
-    expect(req.need).toBeGreaterThan(0);
-    const after = hitModel(applyGain(char(), "incWAT", req.need + 0.05), MYEWOOD, rs, spec)!;
-    const before = hitModel(applyGain(char(), "incWAT", Math.max(0, req.need - 0.6)), MYEWOOD, rs, spec)!;
-    expect(killChance(after, MYEWOOD.hp, 2)).toBeGreaterThanOrEqual(0.899);
-    expect(killChance(before, MYEWOOD.hp, 2)).toBeLessThan(0.9);
-  });
-
-  it("DEX weight is near the known 1 W.ATK ≈ 4.4 DEX, and crit is worthless for a guaranteed kill", () => {
-    const req = requirement(char(), MYEWOOD, rs, spec, 2, 0.5, ["incWAT", "incDEX"])!;
-    expect(1 / req.weights.incDEX!).toBeGreaterThan(3.0); // measured halfway to the goal, where W.ATK is higher
-    expect(1 / req.weights.incDEX!).toBeLessThan(5.4);
-    const sure = requirement(char(), MYEWOOD, rs, spec, 3, 1, ["incWAT", "incCRT"])!;
-    expect(sure.weights.incCRT).toBe(0);
+  it("scaling all damage gives the same chance as adding the W.ATK", () => {
+    const m = hitModel(char(), MYEWOOD, rs, spec)!;
+    const by = killChanceByScale(m, MYEWOOD.hp, 3);
+    const more = hitModel(applyGain(char(), "incWAT", 10), MYEWOOD, rs, spec)!;
+    expect(by(93 / 83)).toBeCloseTo(killChance(more, MYEWOOD.hp, 3), 2);
+    expect(by(1)).toBeCloseTo(killChance(m, MYEWOOD.hp, 3), 6);
+    expect(by(0)).toBe(0);
+    expect(by(50)).toBe(1);
   });
 
   it("gainEq sums weighted gains", () => {
@@ -131,92 +125,124 @@ describe("requirement", () => {
 
 // ---- planner ---------------------------------------------------------------
 
-const opt = (id: number, p: number, eq: number, price: number) => ({ id, name: `s${id}`, p, eq, price });
+const opt = (id: number, p: number, gain: Record<string, number>, price: number) => ({ id, name: `s${id}`, p, gain, price });
+const GLOVE: PlanItem = { key: "glove", slots: 5, options: [opt(1, 1, { incWAT: 1 }, 400_000), opt(2, 0.6, { incWAT: 2 }, 2_600_000), opt(3, 0.1, { incWAT: 3 }, 60_000), opt(4, 1, { incCRT: 1 }, 45_000)] };
+const OVERALL: PlanItem = { key: "overall", slots: 10, options: [opt(5, 1, { incDEX: 1 }, 55_000), opt(6, 0.6, { incDEX: 2 }, 450_000)] };
+const WEAPON: PlanItem = { key: "weapon", slots: 7, options: [opt(7, 1, { incWAT: 1 }, 60_000), opt(8, 0.6, { incWAT: 2 }, 200_000), opt(9, 0.1, { incWAT: 4 }, 30_000)] };
+const ask = (over: Partial<PlanInput> = {}): PlanInput => ({ char: char(), monster: MYEWOOD, spec, casts: 3, goal: 0.9, items: [GLOVE, OVERALL], budget: null, ...over });
+const chanceWith = (gains: Record<string, number>, casts = 3) => {
+  let c = char();
+  for (const [k, v] of Object.entries(gains)) c = applyGain(c, k as "incWAT", v);
+  return killChance(hitModel(c, MYEWOOD, rs, spec)!, MYEWOOD.hp, casts);
+};
 
 describe("planner", () => {
-  it("deterministic scrolls: exact cost, certain success", () => {
-    const items: PlanItem[] = [{ key: "glove", slots: 5, options: [opt(1, 1, 1, 100)] }];
-    const r = planScrolls(items, 3, { runs: 2000 });
-    const cheap = r.strategies.find((s) => s.key === "cheap")!;
-    expect(cheap.p).toBeCloseTo(1, 12);
-    expect(cheap.cost).toBeCloseTo(300, 6);
-    expect(cheap.sim.cost.p90).toBeCloseTo(300, 6);
-    expect(cheap.sim.usage[0]!.p90).toBe(3);
+  it("guaranteed scrolls: exact cost and exact chance", () => {
+    const p = planScrolls(ask({ items: [{ key: "glove", slots: 5, options: [opt(1, 1, { incWAT: 1 }, 100)] }] }), rs)!;
+    expect(p.levels.length).toBeGreaterThan(0);
+    for (const l of p.levels) {
+      const n = l.gains.incWAT!;
+      expect(l.cost.mean).toBeCloseTo(100 * n, 6);
+      expect(l.cost.max).toBeCloseTo(l.cost.mean, 6);
+      expect(l.chance).toBeCloseTo(chanceWith({ incWAT: n }), 9);
+      expect(l.usage[0]!.p90).toBe(Math.round(n));
+    }
+    expect(p.levels.at(-1)!.gains.incWAT).toBeCloseTo(5, 9);
+    expect(p.ceiling).toBeCloseTo(chanceWith({ incWAT: 5 }), 9);
   });
 
-  it("hand-worked case: 60% +2 vs 100% +1 with 2 slots, need 2", () => {
-    const items: PlanItem[] = [{ key: "glove", slots: 2, options: [opt(1, 0.6, 2, 50), opt(2, 1, 1, 100)] }];
-    const r = planScrolls(items, 2, { runs: 4000, target: 0.8 });
-    const safe = r.strategies.find((s) => s.key === "safe")!;
-    const cheap = r.strategies.find((s) => s.key === "cheap")!;
-    expect(safe.p).toBeCloseTo(1, 12); // 100% twice
-    expect(safe.cost).toBeCloseTo(200, 6);
-    expect(cheap.p).toBeCloseTo(0.84, 9); // 60%, and again if it fails
-    expect(cheap.cost).toBeCloseTo(70, 6); // 50 + 0.4·50
+  it("stops at the cheapest plan that reaches the goal", () => {
+    const items: PlanItem[] = [{ key: "weapon", slots: 15, options: [opt(1, 1, { incWAT: 1 }, 100)] }];
+    for (const goal of [0.5, 0.6, 0.7]) {
+      const p = planScrolls(ask({ items, goal }), rs)!;
+      const l = p.levels[p.best]!;
+      expect(p.best).toBe(p.goalAt);
+      expect(l.chance).toBeGreaterThanOrEqual(goal - 5e-4);
+      expect(chanceWith({ incWAT: Math.round(l.gains.incWAT!) - 1 })).toBeLessThan(goal);
+    }
   });
 
-  it("budget plan never spends more than the budget and matches the safe plan when money is no issue", () => {
-    const items: PlanItem[] = [
-      { key: "glove", slots: 3, options: [opt(1, 0.6, 2, 2000), opt(2, 1, 1, 450)] },
-      { key: "earring", slots: 4, options: [opt(3, 1, 0.23, 39), opt(4, 0.6, 0.46, 120)] },
-    ];
-    const rich = planScrolls(items, 3, { runs: 3000, budget: 1e9 });
-    const safe = rich.strategies.find((s) => s.key === "safe")!;
-    const bud = rich.strategies.find((s) => s.key === "budget")!;
-    expect(bud.p).toBeCloseTo(safe.p, 6);
-    const poor = planScrolls(items, 3, { runs: 3000, budget: 1500 });
-    const b2 = poor.strategies.find((s) => s.key === "budget")!;
-    expect(b2.sim.costAll.p90).toBeLessThanOrEqual(1500 + 1e-6);
-    expect(b2.p).toBeLessThanOrEqual(safe.p + 1e-9);
+  it("levels cost more and kill more, step by step, and stay under the ceiling", () => {
+    const p = planScrolls(ask({ items: [GLOVE, OVERALL, WEAPON] }), rs)!;
+    expect(p.levels.length).toBeGreaterThan(2);
+    p.levels.forEach((l, i) => {
+      expect(l.chance).toBeGreaterThan(i ? p.levels[i - 1]!.chance : p.now);
+      if (i) expect(l.cost.mean).toBeGreaterThan(p.levels[i - 1]!.cost.mean);
+      expect(l.chance).toBeLessThanOrEqual(p.ceiling + 1e-9);
+      expect(l.low).toBeLessThanOrEqual(l.high);
+      expect(l.usage.length).toBeGreaterThan(0);
+      expect(l.ends.reduce((s, e) => s + e.w, 0)).toBeCloseTo(1, 9);
+    });
   });
 
-  it("the DP chance agrees with simulating its own policy", () => {
-    const items: PlanItem[] = [
-      { key: "glove", slots: 2, options: [opt(1, 0.6, 2, 2000), opt(2, 1, 1, 450), opt(5, 0.1, 3, 1000)] },
-      { key: "overall", slots: 5, options: [opt(3, 1, 0.23, 85), opt(4, 0.6, 0.46, 452), opt(6, 0.1, 0.69, 29)] },
-    ];
-    const r = planScrolls(items, 2.5, { runs: 40000 });
-    for (const s of r.strategies) expect(Math.abs(s.p - s.sim.pSuccess)).toBeLessThan(0.01);
+  it("a goal out of reach still gives a plan that helps (never 0% for 0 meso)", () => {
+    const p = planScrolls(ask({ casts: 2, goal: 0.99 }), rs)!;
+    expect(p.goalAt).toBe(-1);
+    expect(p.best).toBeGreaterThanOrEqual(0);
+    expect(p.levels[p.best]!.chance).toBeGreaterThan(p.now);
+    expect(p.levels[p.best]!.cost.mean).toBeGreaterThan(0);
   });
 
-  it("property: the safe plan beats every fixed (non-adaptive) assignment of scrolls to slots", () => {
+  it("nothing to do: no slots, no prices, or already killing every time", () => {
+    for (const items of [[], [{ ...GLOVE, slots: 0 }], [{ ...GLOVE, options: [] }], [{ ...GLOVE, options: [opt(1, 1, { incWAT: 1 }, NaN)] }]]) {
+      const p = planScrolls(ask({ items }), rs)!;
+      expect(p.levels).toHaveLength(0);
+      expect(p.best).toBe(-1);
+      expect(p.now).toBeGreaterThan(0);
+    }
+    const done = planScrolls(ask({ casts: 50 }), rs)!;
+    expect(done.now).toBe(1);
+    expect(done.levels).toHaveLength(0);
+  });
+
+  it("a budget is never exceeded, and more budget never kills less", () => {
+    let last = 0;
+    for (const budget of [40_000, 150_000, 600_000, 2_000_000, 8_000_000]) {
+      const p = planScrolls(ask({ items: [GLOVE, OVERALL, WEAPON], goal: 0.99, budget }), rs)!;
+      if (p.best < 0) { expect(budget).toBeLessThan(45_000); continue; }
+      const l = p.levels[p.best]!;
+      if (p.capped) expect(l.cost.max).toBeLessThanOrEqual(budget + 1e-6);
+      else expect(l.cost.p90).toBeLessThanOrEqual(budget + 1e-6);
+      expect(l.chance).toBeGreaterThanOrEqual(last - 0.01);
+      last = l.chance;
+    }
+    expect(last).toBeGreaterThan(0.6);
+  });
+
+  it("property: no fixed choice of scrolls per slot is much better for the same meso", () => {
     fc.assert(fc.property(
-      fc.array(fc.record({ p: fc.constantFrom(0.1, 0.6, 1), eq: fc.integer({ min: 1, max: 3 }), price: fc.integer({ min: 1, max: 9 }) }), { minLength: 1, maxLength: 3 }),
+      fc.array(fc.record({ p: fc.constantFrom(0.1, 0.6, 1), v: fc.integer({ min: 1, max: 6 }), price: fc.integer({ min: 1, max: 9 }) }), { minLength: 1, maxLength: 3 }),
       fc.integer({ min: 1, max: 3 }),
-      fc.integer({ min: 1, max: 6 }),
-      (os, slots, need) => {
-        const options = os.map((o, i) => opt(i + 1, o.p, o.eq, o.price));
-        const items: PlanItem[] = [{ key: "x", slots, options }];
-        const q = quickPlan(items, need, null)!;
-        // Enumerate every fixed sequence of options for the slots.
-        let bestFixed = 0;
-        const rec = (k: number, dist: Map<number, number>) => {
-          if (k === slots) {
-            let p = 0;
-            for (const [g, pr] of dist) if (g >= need) p += pr;
-            bestFixed = Math.max(bestFixed, p);
-            return;
-          }
-          for (const o of options) {
+      (os, slots) => {
+        const options = os.map((o, i) => opt(i + 1, o.p, { incWAT: o.v }, o.price * 1000));
+        const p = planScrolls(ask({ items: [{ key: "x", slots, options }], goal: 1 }), rs)!;
+        const top = p.levels.at(-1)?.chance ?? p.now;
+        const rec = (k: number, dist: Map<number, number>): number => {
+          if (k === slots) return [...dist].reduce((s, [g, pr]) => s + pr * chanceWith({ incWAT: g }), 0);
+          return Math.max(...options.map((o) => {
             const next = new Map<number, number>();
             for (const [g, pr] of dist) {
-              next.set(g + o.eq, (next.get(g + o.eq) ?? 0) + pr * o.p);
+              next.set(g + o.gain.incWAT!, (next.get(g + o.gain.incWAT!) ?? 0) + pr * o.p);
               next.set(g, (next.get(g) ?? 0) + pr * (1 - o.p));
             }
-            rec(k + 1, next);
-          }
+            return rec(k + 1, next);
+          }));
         };
-        rec(0, new Map([[0, 1]]));
-        expect(q.p).toBeGreaterThanOrEqual(bestFixed - 1e-9);
+        expect(top).toBeGreaterThanOrEqual(rec(0, new Map([[0, 1]])) - 0.015); // 2,000 runs: about 1 point of noise
       },
-    ), { numRuns: 60 });
+    ), { numRuns: 25 });
   });
 
-  it("an out-of-reach goal is reported as not feasible", () => {
-    const items: PlanItem[] = [{ key: "glove", slots: 2, options: [opt(1, 1, 1, 100)] }];
-    const r = planScrolls(items, 5, { runs: 100 });
-    expect(r.feasible).toBe(false);
-    expect(r.strategies).toHaveLength(0);
+  it("the report picks a number of casts by itself and shows the counts around it", () => {
+    const r = planReport({ input: ask({ casts: 0 }), boosts: [{ id: 1, attackPower: 10, matk: 0 }] }, rs)!;
+    expect(r.casts90Now).toBe(4);
+    expect(r.plan.casts).toBe(3);
+    const row = r.rows.find((x) => x.casts === 3)!;
+    expect(row.now).toBe(r.plan.now);
+    expect(row.after).toEqual(r.plan.levels.map((l) => l.chance));
+    expect(r.rows.map((x) => x.casts)[0]).toBe(2);
+    expect(r.boosts[0]!.now).toBeGreaterThan(r.plan.now);
+    expect(r.boosts[0]!.after).toBeGreaterThan(r.boosts[0]!.now);
   });
 });
 
@@ -225,10 +251,13 @@ describe("meso input", () => {
   it("reads the ways players write meso", () => {
     expect(parseMeso("5m")).toBe(5_000_000);
     expect(parseMeso("5tr")).toBe(5_000_000);
+    expect(parseMeso("5")).toBe(5_000_000); // nobody plans with 5 meso
     expect(parseMeso("1,5b")).toBe(1_500_000_000);
     expect(parseMeso("1.5b")).toBe(1_500_000_000);
     expect(parseMeso("1 tỷ")).toBe(1_000_000_000);
+    expect(parseMeso("1 tỉ")).toBe(1_000_000_000);
     expect(parseMeso("450k")).toBe(450_000);
+    expect(parseMeso("450000")).toBe(450_000);
     expect(parseMeso("2.050.000")).toBe(2_050_000);
     expect(parseMeso("2,050,000")).toBe(2_050_000);
     expect(parseMeso("2,05m")).toBe(2_050_000);

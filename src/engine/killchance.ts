@@ -1,15 +1,17 @@
 // Exact-ish probability maths for "hits to kill".
 //
 // One hit (before truncation) is Y = mod · (base + a·U1 + b·U2), times critHit
-// on a crit (chance c). U1, U2 are independent uniforms on [0, 1], so the
-// non-crit part has a trapezoid distribution with a closed-form CDF. The game
+// on a crit (chance c); an ordinary melee attack first rolls a swing or a stab,
+// each with its own base, a and b. U1, U2 are independent uniforms on [0, 1], so
+// each non-crit part has a trapezoid distribution with a closed-form CDF. The game
 // truncates every hit and clamps it to [cap.min, cap.max]; because the bin
 // edges below are integers, P(floor(Y) < t) = P(Y < t) and the bin masses are
 // exact for the truncated hit. The sum of n hits is the n-fold convolution of
-// that histogram. Bin width h ≥ 1 is chosen so the work stays near 3 million
+// that histogram. Bin width h ≥ 1 is chosen so the work stays near 1 million
 // multiply-adds; past ~75 hits a normal approximation takes over (bosses).
 
 import type { HitModel } from "./attack";
+import { wholeDamage } from "./formulas";
 
 /** CDF of a·U1 + b·U2 with U1, U2 independent uniform on [0, 1], a, b ≥ 0. */
 export function sumUniformCdf(x: number, a: number, b: number): number {
@@ -29,10 +31,12 @@ export function sumUniformCdf(x: number, a: number, b: number): number {
 /** P(Y < y) for one hit before truncation (crit mixture included). */
 export function hitCdf(m: HitModel, y: number): number {
   if (m.mod <= 0) return y > 0 ? 1 : 0;
-  const nc = sumUniformCdf(y / m.mod - m.base, m.a, m.b);
-  if (m.critRate <= 0) return nc;
-  const cr = sumUniformCdf(y / (m.mod * m.critHit) - m.base, m.a, m.b);
-  return (1 - m.critRate) * nc + m.critRate * cr;
+  let out = 0;
+  for (const { p, base, a, b } of m.parts) {
+    if (m.critRate < 1) out += p * (1 - m.critRate) * sumUniformCdf(y / m.mod - base, a, b);
+    if (m.critRate > 0) out += p * m.critRate * sumUniformCdf(y / (m.mod * m.critHit) - base, a, b);
+  }
+  return out;
 }
 
 /** P(truncated, clamped hit < t) for an integer t. */
@@ -42,14 +46,15 @@ function hitBelow(m: HitModel, t: number): number {
   return hitCdf(m, t);
 }
 
-/** Smallest possible hit (no crit), as the game shows it. */
+const inCap = (m: HitModel, y: number) => wholeDamage(Math.max(m.cap.min, Math.min(m.cap.max, y)));
+
+/** Smallest possible hit, as the game shows it (a crit only if every hit crits). */
 export function minHit(m: HitModel): number {
-  return Math.trunc(Math.max(m.cap.min, Math.min(m.cap.max, m.mod * m.base)));
+  return inCap(m, m.mod * Math.min(...m.parts.map((x) => x.base)) * (m.critRate >= 1 ? m.critHit : 1));
 }
 
 function maxHit(m: HitModel): number {
-  const top = m.mod * (m.base + m.a + m.b) * (m.critRate > 0 ? m.critHit : 1);
-  return Math.trunc(Math.max(m.cap.min, Math.min(m.cap.max, top)));
+  return inCap(m, m.mod * Math.max(...m.parts.map((x) => x.base + x.a + x.b)) * (m.critRate > 0 ? m.critHit : 1));
 }
 
 /** Distribution of the total damage of n hits. */
@@ -57,7 +62,7 @@ type SumDist =
   | { kind: "grid"; n: number; h: number; mass: Float64Array }
   | { kind: "normal"; n: number; mean: number; sd: number };
 
-const WORK = 2400; // bins × hits budget: cost ≈ WORK² / 2 multiply-adds
+const WORK = 1600; // bins × hits budget: cost ≈ WORK² / 2 multiply-adds
 const MAX_EXACT_HITS = 75;
 
 function histogram(m: HitModel, bins: number): { h: number; mass: Float64Array } {
@@ -89,8 +94,11 @@ function convolve(acc: Float64Array, pmf: Float64Array): Float64Array {
   return out;
 }
 
+const moments = new WeakMap<HitModel, { mean: number; variance: number }>();
 /** Mean and variance of one truncated hit, from a fine histogram. */
 function hitMoments(m: HitModel): { mean: number; variance: number } {
+  const known = moments.get(m);
+  if (known) return known;
   const { h, mass } = histogram(m, 2000);
   let s1 = 0;
   let s2 = 0;
@@ -99,7 +107,9 @@ function hitMoments(m: HitModel): { mean: number; variance: number } {
     s1 += mass[j]! * v;
     s2 += mass[j]! * v * v;
   }
-  return { mean: s1, variance: Math.max(0, s2 - s1 * s1) };
+  const out = { mean: s1, variance: Math.max(0, s2 - s1 * s1) };
+  moments.set(m, out);
+  return out;
 }
 
 function sumDist(m: HitModel, n: number): SumDist {
@@ -109,9 +119,14 @@ function sumDist(m: HitModel, n: number): SumDist {
   }
   const bins = Math.max(32, Math.min(256, Math.floor(WORK / Math.max(1, n))));
   const { h, mass } = histogram(m, bins);
-  let acc = mass;
-  for (let i = 1; i < n; i++) acc = convolve(acc, mass);
-  return { kind: "grid", n, h, mass: acc };
+  // n-fold convolution by repeated squaring
+  let acc: Float64Array | null = null;
+  for (let k = n, power = mass; ; power = convolve(power, power)) {
+    if (k & 1) acc = acc ? convolve(acc, power) : power;
+    k >>= 1;
+    if (!k) break;
+  }
+  return { kind: "grid", n, h, mass: acc! };
 }
 
 // ---- normal helpers ------------------------------------------------------
@@ -147,9 +162,11 @@ function normInv(p: number): number {
 // ---- queries on a sum distribution --------------------------------------
 // Grid index j holds totals around rep(j) = j·h + n·(h − 1)/2; its mass is
 // treated as spread evenly over [rep − h/2, rep + h/2] so the answers move
-// smoothly with the stats (h = 1 makes this exact up to ±0.5 damage).
+// smoothly with the stats. Totals are whole numbers, so "total ≥ HP" is cut at
+// HP − 0.5: with h = 1 that is exact.
 
-function tail(d: SumDist, hp: number): number {
+function tail(d: SumDist, total: number): number {
+  const hp = total - 0.5;
   if (d.kind === "normal") return d.sd <= 0 ? (d.mean >= hp ? 1 : 0) : 1 - normCdf((hp - d.mean) / d.sd);
   const { n, h, mass } = d;
   const shift = (n * (h - 1)) / 2;
@@ -164,7 +181,7 @@ function tail(d: SumDist, hp: number): number {
 }
 
 function quantile(d: SumDist, conf: number): number {
-  if (d.kind === "normal") return Math.max(0, d.mean + d.sd * normInv(1 - conf));
+  if (d.kind === "normal") return Math.max(0, d.mean + d.sd * normInv(1 - conf) + 0.5);
   const { n, h, mass } = d;
   const shift = (n * (h - 1)) / 2;
   let cum = 0;
@@ -172,7 +189,7 @@ function quantile(d: SumDist, conf: number): number {
     const mj = mass[j]!;
     if (cum + mj >= conf && mj > 0) {
       const rep = j * h + shift;
-      return rep + h / 2 - ((conf - cum) / mj) * h;
+      return rep + h / 2 - ((conf - cum) / mj) * h + 0.5;
     }
     cum += mj;
   }
@@ -181,6 +198,12 @@ function quantile(d: SumDist, conf: number): number {
 
 // ---- public API ----------------------------------------------------------
 
+/** Bounds on casts to kill: `best` if every hit is the largest, `worst` if every hit is the smallest. */
+function castBounds(m: HitModel, hp: number): { best: number; worst: number } {
+  const per = (hit: number) => Math.max(1, Math.ceil(hp / Math.max(1, hit * m.hitsPerCast)));
+  return { best: per(maxHit(m)), worst: per(minHit(m)) };
+}
+
 /** P(the monster dies within `casts` casts). */
 export function killChance(m: HitModel, hp: number, casts: number): number {
   if (casts <= 0) return 0;
@@ -188,6 +211,14 @@ export function killChance(m: HitModel, hp: number, casts: number): number {
   if (minHit(m) * n >= hp) return 1;
   if (maxHit(m) * n < hp) return 0;
   return tail(sumDist(m, n), hp);
+}
+
+/** killChance for the same attack with all damage multiplied by k: k → P(kill). One convolution for every k. */
+export function killChanceByScale(m: HitModel, hp: number, casts: number): (k: number) => number {
+  const n = casts * m.hitsPerCast;
+  const d = sumDist(m, n);
+  const [lo, hi] = [minHit(m) * n, maxHit(m) * n];
+  return (k) => (k <= 0 || hi * k < hp ? 0 : lo * k >= hp ? 1 : tail(d, hp / k));
 }
 
 /**
@@ -200,44 +231,65 @@ export function damageQuantile(m: HitModel, casts: number, conf: number): number
   return quantile(sumDist(m, n), conf);
 }
 
+/** Smallest number of casts that kills with at least probability `conf`. */
+export function castsAtConfidence(m: HitModel, hp: number, conf: number): number {
+  const { best, worst } = castBounds(m, hp);
+  if (conf >= 0.99995 || best >= worst) return worst;
+  // The chance only grows with the casts: start near the normal estimate, then close in.
+  const { mean, variance } = hitMoments(m);
+  const z = normInv(conf);
+  const root = (z * Math.sqrt(variance) + Math.sqrt(z * z * variance + 4 * mean * hp)) / (2 * mean);
+  let k = Math.max(best, Math.min(worst, Math.ceil((root * root) / m.hitsPerCast)));
+  while (k > best && killChance(m, hp, k - 1) >= conf) k--;
+  while (k < worst && killChance(m, hp, k) < conf) k++;
+  return k;
+}
+
+/** Average number of casts per kill: 1 + the chances of still being alive after 1, 2, … casts. */
+export function meanCasts(m: HitModel, hp: number): number {
+  const { best, worst } = castBounds(m, hp);
+  if (best >= worst) return worst;
+  const hpc = m.hitsPerCast;
+  const top = castsAtConfidence(m, hp, 0.9999);
+  if (top * hpc > MAX_EXACT_HITS) {
+    // Many hits: average hits to pass the HP (renewal theory), rounded up to whole casts on average.
+    const { mean, variance } = hitMoments(m);
+    const hits = hp / mean + (variance + mean * mean) / (2 * mean * mean);
+    return Math.max(best, Math.min(worst, hits / hpc + (hpc - 1) / (2 * hpc)));
+  }
+  let mean = best;
+  const { h, mass } = histogram(m, Math.max(32, Math.min(256, Math.floor(WORK / (top * hpc)))));
+  let acc = mass;
+  let hits = 1;
+  for (let k = 1; k < top; k++) {
+    while (hits < k * hpc) { acc = convolve(acc, mass); hits++; }
+    if (k >= best) mean += 1 - tail({ kind: "grid", n: hits, h, mass: acc }, hp);
+  }
+  return mean;
+}
+
 export interface KillCurve {
   casts: number[];
   p: number[]; // p[i] = P(kill within casts[i])
 }
 
-/** P(kill within N casts) for N = 1, 2, … until it is (almost) certain. */
+/**
+ * P(kill within N casts), from the luckiest N until it is (almost) certain.
+ * When that takes more than `maxRows` casts, evenly spaced counts around the
+ * 90% one, so tough monsters still show the part where the chance moves.
+ */
 export function killCurve(m: HitModel, hp: number, maxRows = 12): KillCurve {
-  const hpc = m.hitsPerCast;
-  const worst = Math.ceil(hp / Math.max(1, minHit(m) * hpc));
-  const best = Math.max(1, Math.ceil(hp / Math.max(1, maxHit(m) * hpc)));
-  const last = Math.min(worst, best + maxRows - 1);
-  const casts: number[] = [];
-  const p: number[] = [];
-  if (last * hpc > MAX_EXACT_HITS) {
-    for (let k = best; k <= last; k++) { casts.push(k); p.push(killChance(m, hp, k)); }
-    return { casts, p };
+  const { best, worst } = castBounds(m, hp);
+  const last = castsAtConfidence(m, hp, 0.9999);
+  let casts: number[];
+  if (last - best < maxRows) casts = Array.from({ length: last - best + 1 }, (_, i) => best + i);
+  else {
+    const first = castsAtConfidence(m, hp, 0.005);
+    const at90 = castsAtConfidence(m, hp, 0.9);
+    const step = Math.max(1, Math.ceil((last - first) / (maxRows - 1)));
+    const from = at90 - step * Math.floor((at90 - first) / step);
+    casts = [];
+    for (let k = from; casts.length < maxRows && k < last + step; k += step) casts.push(Math.min(k, worst));
   }
-  const bins = Math.max(32, Math.min(256, Math.floor(WORK / Math.max(1, last * hpc))));
-  const { h, mass } = histogram(m, bins);
-  let acc = mass;
-  let hits = 1;
-  for (let k = 1; k <= last; k++) {
-    while (hits < k * hpc) { acc = convolve(acc, mass); hits++; }
-    if (k < best) continue;
-    const v = k === worst ? 1 : tail({ kind: "grid", n: hits, h, mass: acc }, hp);
-    casts.push(k);
-    p.push(v);
-    if (v >= 0.99995) break;
-  }
-  return { casts, p };
-}
-
-/** Smallest number of casts that kills with at least probability `conf`. */
-export function castsAtConfidence(m: HitModel, hp: number, conf: number): number {
-  const hpc = m.hitsPerCast;
-  const worst = Math.ceil(hp / Math.max(1, minHit(m) * hpc));
-  if (conf >= 0.99995) return worst;
-  const best = Math.max(1, Math.ceil(hp / Math.max(1, maxHit(m) * hpc)));
-  for (let k = best; k < worst; k++) if (killChance(m, hp, k) >= conf) return k;
-  return worst;
+  return { casts, p: casts.map((k) => killChance(m, hp, k)) };
 }

@@ -1,8 +1,8 @@
 import {
-  computeAttack, getRuleset, masteryFactor, RULESET_V2_1_0, RULESETS,
+  actionOdds, basicAction, computeAttack, getRuleset, masteryFactor, RULESET_V2_1_0, RULESETS, weaponMultipliers,
   type AttackSpec, type CharacterInput, type Confidence, type MonsterInput, type Ruleset, type StatName, type WeaponType,
 } from "../engine";
-import { isMage, JOBS, mainSpell, type JobDef } from "../classes";
+import { findMasterySkill, isMage, JOBS, mainSpell, masteryAttackPower, type JobDef } from "../classes";
 import type { GameData, SkillData, Weapon } from "../data";
 import { tr, tx } from "../i18n";
 import { JOB1_GUIDES, RECS } from "../recs";
@@ -26,7 +26,7 @@ function link(url: string, text: string): string {
 
 /** Expected damage per cast against a target with no defense (crit included). */
 function value(char: CharacterInput, rs: Ruleset, spec: AttackSpec): number | null {
-  const r = computeAttack(char, DUMMY, rs, { ...spec, simulate: false });
+  const r = computeAttack(char, DUMMY, rs, spec);
   return r.ok ? r.main.perCast.expected : null;
 }
 
@@ -54,9 +54,10 @@ function equivalences(char: CharacterInput, rs: Ruleset, spec: AttackSpec): Equi
   };
 }
 
+const MAX_GEAR_LEVEL = 55; // NiaDB: most level 60 and 70 gear waits for Ossyria to open
 function bestWeapon(weapons: Weapon[], type: WeaponType, level: number, magic: boolean): Weapon | undefined {
   return weapons
-    .filter((w) => w.type === type && w.reqLevel <= level)
+    .filter((w) => w.type === type && w.reqLevel <= Math.min(level, MAX_GEAR_LEVEL))
     .sort((a, b) => b.reqLevel - a.reqLevel || (magic ? b.matk - a.matk : b.watk - a.watk))[0];
 }
 
@@ -76,9 +77,10 @@ function sampleBuild(job: JobDef, type: WeaponType, level: number, data: GameDat
   const char: CharacterInput = {
     level, stats, totalWatk: w.watk + 5, totalMatk: w.matk, weapon: type,
     masteryLevel: job.id % 100 === 0 ? 0 : 10, critRatePct: 5, critDamagePct: 120,
+    attackPower: masteryAttackPower(findMasterySkill(job, type, data.skills), 20),
   };
   const spell = mainSpell(job, data.skills);
-  const spec: AttackSpec = spell ? { skill: spell, skillLevel: spell.levels.length } : { skillLevel: 1, meleeAction: "mixed" };
+  const spec: AttackSpec = spell ? { skill: spell, skillLevel: spell.levels.length } : { skillLevel: 1 };
   return { char, spec, weapon: w };
 }
 
@@ -144,8 +146,7 @@ export function renderFormulas(root: HTMLElement, data: GameData): void {
       const eq = equivalences(sb.char, rs, sb.spec);
       const magic = eq.magic;
       const rule = rs.weapons[type];
-      const act = magic ? "—" : ["bow", "crossbow", "claw"].includes(type) ? "shoot" : "mixed";
-      const W = magic ? "—" : n2(rule.mult[act as "shoot" | "mixed"]?.[0]?.value ?? 0);
+      const W = magic ? "—" : n2(actionOdds(rs, type, basicAction(type)).reduce((s, o) => s + o.p * weaponMultipliers(rs, type, o.action)[0]!.value, 0));
       const p = magic ? "INT" : rule.primary;
       rows.push(`<tr class="${job.id === currentJob().id ? "sel" : ""}">
         <th scope="row">${esc(job.label)}</th>
@@ -162,7 +163,7 @@ export function renderFormulas(root: HTMLElement, data: GameData): void {
 
   const sections: Array<[string, string]> = [
     ["f-phys", tr("Damage vật lý", "Physical damage")], ["f-magic", tr("Damage phép", "Magic damage")], ["f-mob", tr("Phía quái", "Monster side")],
-    ["f-kill", tr("Số hit để hạ", "Hits to kill")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
+    ["f-kill", tr("Số lần để hạ", "Casts to kill")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
     ["f-scroll", tr("Sớ", "Scrolls")], ["f-recs", tr("Ưu tiên đồ", "Gear priorities")], ["f-unknown", tr("Chưa chắc", "Unsure")],
   ];
 
@@ -180,10 +181,11 @@ M   = (Mastery / 10 + 0.1) × 0.7       → mastery 10 = 0.77, ${tr("chưa có",
       <ul>
         <li>${tr("<b>S</b> = % damage của skill / 100 (đánh thường = 1). <b>W</b> = hệ số vũ khí theo kiểu đánh (bảng bên dưới).", "<b>S</b> = skill damage % / 100 (basic attack = 1). <b>W</b> = weapon multiplier for the attack type (table below).")}</li>
         <li>${tr("<b>Chính / Phụ</b> theo vũ khí, không theo nghề: kiếm, rìu, chùy, thương, giáo, đũa/gậy đánh thường → STR / DEX; cung, nỏ → DEX / STR; dao găm, vuốt → LUK / STR + DEX.", "<b>Main / second</b> stats follow the weapon, not the job: swords, axes, blunts, spears, polearms, wands/staves swung → STR / DEX; bows, crossbows → DEX / STR; daggers, claws → LUK / STR + DEX.")}</li>
-        <li>${tr("<b>AP</b> = Attack Power, chỉ có khi đang bật buff hoặc uống thuốc (Rage, Warrior Potion…). Nó cộng ở đây, không cộng vào W.ATK.", "<b>AP</b> = Attack Power, which you only have while a buff or potion is on (Rage, Warrior Potion…). It is added here, not to W.ATK.")}</li>
+        <li>${tr("<b>AP</b> = Attack Power từ buff và thuốc (Rage, Warrior Potion…) và từ Claw Mastery. Nó cộng ở đây, không cộng vào W.ATK.", "<b>AP</b> = Attack Power from buffs and potions (Rage, Warrior Potion…) and from Claw Mastery. It is added here, not to W.ATK.")}</li>
         <li>${tr("Mỗi hit gồm <b>2 lần roll độc lập</b>: một trong khoảng 0.8–1.0, một cho mastery. Vì vậy damage dồn về giữa, không chia đều từ min tới max.", "Each hit is <b>two independent rolls</b>: one in 0.8–1.0 and one for mastery. So damage bunches toward the middle instead of spreading evenly from min to max.")}</li>
         <li>${tr("Đánh cận bằng vũ khí tầm xa (quái áp sát, Power Knockback): W = 1.0 và mẫu số 300 thay cho 100.", "Ranged weapons hitting up close (monster on top of you, Power Knockback): W = 1.0 and divisor 300 instead of 100.")}</li>
-        <li>${tr("Dải <b>ATTACK</b> trong bảng nhân vật = MIN–MAX của đánh thường, làm tròn xuống. Đã khớp đúng với game: 637–815 (DEX 312, STR 40, W.ATK 83, nỏ W = 2.7) và 585–747 (DEX 304, W = 2.5 trước 9/12).", "The <b>ATTACK</b> range in the stat window = basic attack MIN–MAX, rounded down. It matches the game exactly: 637–815 (DEX 312, STR 40, W.ATK 83, crossbow W = 2.7) and 585–747 (DEX 304, W = 2.5 before Dec 9).")}</li>
+        <li>${tr("Vũ khí cận chiến có hai kiểu đánh: mỗi đòn có <b>60% là chém, 40% là đâm</b> (NiaDB), mỗi kiểu một hệ số W. Vài skill cố định: Double Stab, Savage Blow, Final Attack: Spear luôn đâm; Final Attack: Axe, Blunt, Polearm luôn chém; Rush dùng số ở giữa.", "Melee weapons attack in two ways: each attack is <b>a swing 60% of the time and a stab 40%</b> (NiaDB), each with its own W. Some skills are fixed: Double Stab, Savage Blow and Final Attack: Spear always stab; Final Attack: Axe, Blunt and Polearm always swing; Rush uses the midpoint.")}</li>
+        <li>${tr("Dải <b>ATTACK</b> trong bảng nhân vật = MIN–MAX của đánh thường, làm tròn xuống; vũ khí vừa chém vừa đâm thì lấy từ MIN thấp nhất tới MAX cao nhất. Đã khớp đúng với game: 637–815 (DEX 312, STR 40, W.ATK 83, nỏ W = 2.7) và 585–747 (DEX 304, W = 2.5 trước 9/12).", "The <b>ATTACK</b> range in the stat window = basic attack MIN–MAX, rounded down; for weapons that swing and stab, the lowest MIN to the highest MAX. It matches the game exactly: 637–815 (DEX 312, STR 40, W.ATK 83, crossbow W = 2.7) and 585–747 (DEX 304, W = 2.5 before Dec 9).")}</li>
       </ul>
       <p>${tr("Build của bạn", "Your build")}: ${esc(currentJob().label)}, ${esc(rs.weapons[myChar.weapon].label)}, mastery ${myChar.masteryLevel} → M = ${n2(masteryFactor(myChar.masteryLevel, rs))}.</p>
     </section>
@@ -204,18 +206,18 @@ MIN = S × ${tr("Phép tổng", "Magic total")} × (1 + INT × M / 125)</pre>
       <pre>× 100 / (DEF + 100)                  ${tr("DEF = WDEF (vật lý) hoặc MDEF (phép), cắt phần lẻ", "DEF = WDEF (physical) or MDEF (magic), truncated")}
 × ${tr("chênh level", "level gap")}                        ${tr("quái cao hơn 1–9 lv: 1 / (1 + chênh² × 0.005); từ 10 lv: 1 / (1 + chênh × 0.05)", "monster 1–9 levels higher: 1 / (1 + gap² × 0.005); 10+: 1 / (1 + gap × 0.05)")}
 × ${tr("nguyên tố (phép)", "element (magic)")}                   ${tr("miễn nhiễm 0 · kháng 0.75 · thường 1 · yếu 1.25", "immune 0 · strong 0.75 · neutral 1 · weak 1.25")}
-× ${tr("xuyên mục tiêu (Iron Arrow)", "pierce (Iron Arrow)")}        ${tr("mục tiêu thứ i: 0.8^i (hoặc −20%/con, chưa chắc)", "target i: 0.8^i (or −20% per target, unsure)")}
+× ${tr("xuyên mục tiêu (Iron Arrow)", "pierce (Iron Arrow)")}        ${tr("mỗi con sau nhận 80% của con trước: 100, 80, 64, 51, 41, 33%", "each later target takes 80% of the one before: 100, 80, 64, 51, 41, 33%")}
 × crit                               ${tr("khi crit: × CRIT. DAMAGE%; kỳ vọng: 1 + tỉ lệ × (CRIT. DAMAGE% − 100%)", "on a crit: × CRIT. DAMAGE%; expected: 1 + rate × (CRIT. DAMAGE% − 100%)")}
 → ${tr("cắt phần lẻ, giới hạn 1 – 99,999", "truncate, clamp to 1 – 99,999")}</pre>
       <p class="hint">${tr("CRIT. DAMAGE trong bảng nhân vật đã gồm 20% gốc. Ví dụ Crossbowman: 20% gốc + 15% Critical Shot + 20% Crossbow Mastery + 2% bông tai = 57% → hiện 157%.", "CRIT. DAMAGE in the stat window already includes the base 20%. Crossbowman example: 20% base + 15% Critical Shot + 20% Crossbow Mastery + 2% earrings = 57% → shows 157%.")}</p>
     </section>
 
     <section id="f-kill">
-      <h3>${tr("Số hit để hạ và mốc", "Hits to kill and goals")}</h3>
+      <h3>${tr("Số lần dùng để hạ và mốc", "Casts to kill and goals")}</h3>
       <ul>
         <li>${tr("Xác suất hạ trong N lần dùng = xác suất tổng damage của N lần ≥ HP. Trang tính <b>chính xác</b> bằng cách cộng dồn phân bố damage từng hit (crit roll riêng mỗi hit), không ước lượng bằng trung bình.", "Chance to kill within N casts = chance that N casts total at least the HP. The page computes it <b>exactly</b> by adding up the per-hit damage distribution (crit rolled per hit), not from averages.")}</li>
         <li>${tr("“Chắc chắn” = N × damage thấp nhất ≥ HP (không cần crit). “9/10 lần” và “một nửa” dùng phân bố.", "“Always” = N × the lowest damage ≥ HP (no crit needed). “9 in 10” and “half” use the distribution.")}</li>
-        <li>${tr("Kế hoạch sớ đổi mọi chỉ số ra W.ATK (hoặc M.ATK) <b>theo đúng mốc đang chọn</b>: với mốc “chắc chắn”, crit không có giá trị vì không đổi damage thấp nhất.", "The scroll planner turns every stat into W.ATK (or M.ATK) <b>for the goal you picked</b>: for “always”, crit is worth nothing because it does not raise the lowest hit.")}</li>
+        <li>${tr("Kế hoạch sớ tìm cách ép làm tăng <b>tỉ lệ hạ quái trong số lần dùng bạn chọn</b>, rồi mới xét tới mốc “luôn chết”.", "The scroll planner looks for the scrolls that raise <b>the chance to kill within the casts you picked</b>, and only then for “always”.")}</li>
         <li>${tr("Chưa tính tỉ lệ trượt (accuracy vs avoid).", "Misses (accuracy vs avoid) are not included yet.")}</li>
       </ul>
     </section>
@@ -223,7 +225,7 @@ MIN = S × ${tr("Phép tổng", "Magic total")} × (1 + INT × M / 125)</pre>
     <section id="f-weapon">
       <h3>${tr("Hệ số vũ khí (W)", "Weapon multipliers (W)")} – ${esc(tx(rs.patch))}</h3>
       <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Hệ số vũ khí", "Weapon multipliers"))}"><table class="dt">
-        <thead><tr><th scope="col">${tr("Vũ khí", "Weapon")}</th><th scope="col">${tr("Chính / Phụ", "Main / second")}</th><th scope="col" class="num">${tr("Chém", "Swing")}</th><th scope="col" class="num">${tr("Đâm", "Stab")}</th><th scope="col" class="num">${tr("Bắn", "Shoot")}</th><th scope="col" class="num">${tr("Trộn", "Mixed")}</th></tr></thead>
+        <thead><tr><th scope="col">${tr("Vũ khí", "Weapon")}</th><th scope="col">${tr("Chính / Phụ", "Main / second")}</th><th scope="col" class="num">${tr("Chém", "Swing")}</th><th scope="col" class="num">${tr("Đâm", "Stab")}</th><th scope="col" class="num">${tr("Bắn", "Shoot")}</th><th scope="col" class="num">${tr("Giữa (Rush)", "Midpoint (Rush)")}</th></tr></thead>
         <tbody>${types.map((t) => `<tr><th scope="row">${esc(rs.weapons[t].label)}</th><td>${esc(rs.weapons[t].primary)} / ${esc(rs.weapons[t].secondary.join("+"))}</td>
           ${(["swing", "stab", "shoot", "mixed"] as const).map((a) => multCell(rs, t, a, prev)).join("")}</tr>`).join("")}</tbody>
         <caption>${tr(`Ô tô màu = đổi so với ${esc(tx(prev.patch))}. Rê chuột hoặc chọn ô để xem nguồn.`, `Shaded cells changed since ${esc(tx(prev.patch))}. Hover or focus a cell for its source.`)}</caption>
@@ -246,7 +248,7 @@ MIN = S × ${tr("Phép tổng", "Magic total")} × (1 + INT × M / 125)</pre>
       <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Quy đổi theo class", "Conversions by class"))}" style="margin-top:10px"><table class="dt sticky-first">
         <thead><tr><th scope="col">${tr("Nghề", "Job")}</th><th scope="col">${tr("Vũ khí", "Weapon")}</th><th scope="col" class="num">W</th><th scope="col">${tr("Chính / Phụ", "Main / second")}</th><th scope="col">${tr("Build mẫu", "Sample build")}</th><th scope="col" class="num">1 W.ATK (M.ATK) =</th><th scope="col" class="num">${tr("1 chỉ số chính =", "1 main stat =")}</th><th scope="col" class="num">1% crit =</th></tr></thead>
         <tbody>${rows.join("")}</tbody>
-        <caption>${tr("Ước tính: dồn hết AP vào chỉ số chính sau khi đủ yêu cầu vũ khí, đồ cộng khoảng level/2 chỉ số chính, găng +5 W.ATK, mastery max, crit gốc 5% / 120%. Vũ khí mạnh nhất có trong dữ liệu ở level đó. Tính bằng đánh thường (nghề phép: phép chính) vào quái không DEF.", "Estimates: all AP into the main stat after weapon requirements, gear adds about level/2 main stat, gloves +5 W.ATK, max mastery, base crit 5% / 120%. Best weapon in the data at that level. Basic attack (mages: main spell) against a monster with no DEF.")}</caption>
+        <caption>${tr("Ước tính: dồn hết AP vào chỉ số chính sau khi đủ yêu cầu vũ khí, đồ cộng khoảng level/2 chỉ số chính, găng +5 W.ATK, mastery max, crit gốc 5% / 120%. Vũ khí mạnh nhất đeo được ở level đó, tối đa lv 55 vì phần lớn đồ lv 60–70 phải chờ Ossyria mở (NiaDB). Tính bằng đánh thường (nghề phép: phép chính) vào quái không DEF.", "Estimates: all AP into the main stat after weapon requirements, gear adds about level/2 main stat, gloves +5 W.ATK, max mastery, base crit 5% / 120%. Best weapon wearable at that level, up to lv 55 because most lv 60–70 gear waits for Ossyria (NiaDB). Basic attack (mages: main spell) against a monster with no DEF.")}</caption>
       </table></div>
     </section>
 
@@ -277,9 +279,9 @@ MIN = S × ${tr("Phép tổng", "Magic total")} × (1 + INT × M / 125)</pre>
       <h3>${tr("Chưa chắc / chưa có", "Unsure or missing")}</h3>
       <ul>
         <li>${tr("Hệ số sau 9/12 của kiếm 1 tay, rìu/chùy 1 tay, đũa/gậy chưa có ảnh chụp game để đối chiếu (đang dùng số MeowDB).", "Post-Dec 9 multipliers for 1H swords, 1H axes/blunts and wands/staves have no screenshot check yet (MeowDB values used).")}</li>
-        <li>${tr("Cách giảm damage của Iron Arrow ở mục tiêu sau (0.8^i hay −20%/con): trang hiện cả hai.", "How Iron Arrow falls off on later targets (0.8^i or −20% each): both are shown.")}</li>
         <li>${tr("Tỉ lệ đánh trúng quái chưa tính vào số lần đánh.", "Hit chance is not part of the cast counts yet.")}</li>
-        <li>${tr("Final Attack, Arrow Bomb, Poison Breath chưa đủ dữ liệu để tính.", "Final Attack, Arrow Bomb and Poison Breath lack data.")}</li>
+        <li>${tr("Tỉ lệ 60% chém / 40% đâm và Attack Power của Claw Mastery chưa có ảnh chụp game để đối chiếu (theo NiaDB và file game).", "The 60% swing / 40% stab odds and Claw Mastery's Attack Power have no screenshot check yet (NiaDB and game files used).")}</li>
+        <li>${tr("Chảy máu, bỏng, độc, Spear Mastery bỏ qua phòng thủ, và skill giảm phòng thủ quái chưa cộng vào damage.", "Bleeds, burns, poison, Spear Mastery's defense skip and defense debuffs are not added to the damage.")}</li>
       </ul>
     </section>
   </div>`;

@@ -81,13 +81,13 @@ export function rankScrolls(
   char: CharacterInput, monster: MonsterInput, rs: Ruleset, spec: AttackSpec,
   scrolls: ScrollInfo[], prices: Record<string, PriceEntry>, sourceIds: string[],
 ): ScrollRow[] {
-  const base = computeAttack(char, monster, rs, { ...spec, simulate: false });
+  const base = computeAttack(char, monster, rs, spec);
   if (!base.ok || base.main.perCast.expected <= 0) return [];
   const baseV = base.main.perCast.expected;
   const magic = spec.skill?.kind === "magic";
   const rows: ScrollRow[] = [];
   for (const s of relevantScrolls(scrolls, char, rs, magic)) {
-    const r = computeAttack(applyUpgrade(char, scrollUpgrade(s)), monster, rs, { ...spec, simulate: false });
+    const r = computeAttack(applyUpgrade(char, scrollUpgrade(s)), monster, rs, spec);
     if (!r.ok) continue;
     const gainPctOnSuccess = (r.main.perCast.expected / baseV - 1) * 100;
     if (gainPctOnSuccess <= 0) continue;

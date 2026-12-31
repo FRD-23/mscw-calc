@@ -1,19 +1,8 @@
-import { castsAtConfidence, computeAttack, getRuleset, hitModel, killChance, type HitModel } from "../engine";
-
-/** Average number of casts per kill: sum over n of P(still alive after n casts). */
-function meanCasts(model: HitModel, hp: number): number {
-  let mean = 1;
-  for (let n = 1; n <= 80; n++) {
-    const p = killChance(model, hp, n);
-    mean += 1 - p;
-    if (p > 0.99999) break;
-  }
-  return mean;
-}
+import { castsAtConfidence, computeAttack, getRuleset, hitModel, meanCasts, resolveOverride } from "../engine";
 import { specialMonsterIds, type GameData, type Monster } from "../data";
 import { tr } from "../i18n";
 import { buildReady, currentSkill, currentSpec, setState, state, toCharacter, toMonster } from "./calc";
-import { esc, iconOf, n0, n1 } from "./dom";
+import { compact, elementTag, esc, iconOf, n0, n1 } from "./dom";
 import { on, paint, rerenderSoon } from "./paint";
 import { saveView, view } from "./view";
 
@@ -31,29 +20,54 @@ let weak: string[] = saved?.weak ?? [];
 let maxCasts: number | null = saved?.maxCasts ?? null;
 let hideVariants = saved?.hideVariants ?? false;
 let undeadOnly = saved?.undead ?? false;
+let targets = saved?.targets ?? 1; // monsters hit per cast, for EXP
+let panelOpen = saved?.open ?? false; // phones: the filters are unfolded
 const ELEMENTS = ["Fire", "Ice", "Lightning", "Poison", "Holy"];
 const regionOf = (map: string) => map.split(":")[0]!.trim();
-// casts-at-90% is exact maths per monster: cache it per build so typing in the
-// search box stays instant.
-let castsCache: { key: string; map: Map<number, { c90: number; mean: number } | null> } | null = null;
+
+interface Row { m: Monster; best: number; worst: number; c90: number; mean: number; expPerCast: number }
+// Exact maths per monster: cached per build, so typing in the search box stays instant.
+let cache: { key: string; rows: Map<number, Row | null> } | null = null;
 
 export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () => void): void {
-  saveView({ monsters: { query, minLv, maxLv, sortKey, sortDir, hideBoss, region, weak, maxCasts, hideVariants, undead: undeadOnly } });
+  saveView({ monsters: { query, minLv, maxLv, sortKey, sortDir, hideBoss, region, weak, maxCasts, hideVariants, undead: undeadOnly, targets, open: panelOpen } });
   const needle = query.trim().toLowerCase().replace(/\s+/g, " ");
   const special = specialMonsterIds(data.monsters);
-  const regions = [...new Set(data.monsters.filter((m) => m.hp > 0).flatMap((m) => m.maps.map(regionOf)))].sort();
+  const all = data.monsters.filter((m) => m.hp > 0);
+  const regions = [...new Set(all.flatMap((m) => m.maps.map(regionOf)))].sort();
   const myLevel = state.level ?? null;
+  const near: [number, number] | null = myLevel ? [Math.max(1, myLevel - 10), myLevel + 3] : null;
+  const isNear = !!near && minLv === near[0] && maxLv === near[1];
   const rs = getRuleset(state.ruleset);
   const c = toCharacter(data);
-  const spec = currentSpec(data, { simulate: false });
+  const spec = currentSpec(data);
   const skill = currentSkill(data);
   const ready = buildReady();
-  const key = JSON.stringify(state);
-  if (!castsCache || castsCache.key !== key) castsCache = { key, map: new Map() };
-  const cache = castsCache.map;
+  const ov = resolveOverride(rs, skill);
+  const maxTargets = ov.mobCount ?? skill?.levels[Math.min(skill.levels.length, state.skillLevel) - 1]?.mobCount ?? 1;
+  const hits = Math.min(targets, maxTargets);
 
-  const rows = data.monsters
-    .filter((m) => m.hp > 0)
+  const key = JSON.stringify([state, hits]);
+  if (!cache || cache.key !== key) cache = { key, rows: new Map() };
+  const numbers = (m: Monster): Row | null => {
+    let row = cache!.rows.get(m.id);
+    if (row !== undefined) return row;
+    row = null;
+    const mob = toMonster(m);
+    const r = ready ? computeAttack(c, mob, rs, spec) : null;
+    const model = r?.ok ? hitModel(c, mob, rs, spec) : null;
+    if (r?.ok && model) {
+      const mean = meanCasts(model, m.hp);
+      // Later targets of a piercing skill take less, so they last longer.
+      let kills = ov.pierce ? 0 : hits / mean;
+      if (ov.pierce) for (let i = 0; i < hits; i++) kills += 1 / (i === spec.targetIndex ? mean : meanCasts(hitModel(c, mob, rs, { ...spec, targetIndex: i })!, m.hp));
+      row = { m, ...r.main.castsToKill, c90: castsAtConfidence(model, m.hp, 0.9), mean, expPerCast: m.exp * kills };
+    }
+    cache!.rows.set(m.id, row);
+    return row;
+  };
+
+  const rows = all
     .filter((m) => !hideBoss || !m.isBoss)
     .filter((m) => m.level >= minLv && m.level <= maxLv)
     .filter((m) => !needle || m.name.toLowerCase().includes(needle) || m.maps.some((x) => x.toLowerCase().includes(needle)))
@@ -61,112 +75,115 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
     .filter((m) => !weak.length || weak.some((e) => m.elements[e] === "Weak"))
     .filter((m) => !hideVariants || !special.has(m.id))
     .filter((m) => !undeadOnly || m.undead)
-    .map((m) => {
-      const mob = toMonster(m);
-      if (!ready) return { m, casts: null, casts90: null, meanCasts: null, expPerCast: null };
-      const r = computeAttack(c, mob, rs, spec);
-      let k = cache.get(m.id);
-      if (k === undefined) {
-        const model = r.ok ? hitModel(c, mob, rs, spec) : null;
-        k = model && m.hp / Math.max(1, (r.ok ? r.main.perCast.expected : 1)) <= 40
-          ? { c90: castsAtConfidence(model, m.hp, 0.9), mean: meanCasts(model, m.hp) } : null;
-        cache.set(m.id, k);
-      }
-      return { m, casts: r.ok ? r.main.castsToKill : null, casts90: k?.c90 ?? null, meanCasts: k?.mean ?? null, expPerCast: k ? m.exp / k.mean : null };
-    })
-    .filter((x) => !maxCasts || !ready || (x.casts90 !== null && x.casts90 <= maxCasts));
-  const filtersOn = [needle, region, weak.length, maxCasts, hideBoss, hideVariants, undeadOnly, minLv > 1, maxLv < 200].filter(Boolean).length;
+    .map((m) => ({ m, k: numbers(m) }))
+    .filter((x) => !maxCasts || !ready || (x.k !== null && x.k.c90 <= maxCasts));
+  const levelsOn = minLv > 1 || maxLv < 200;
+  const filtersOn = [needle, region, weak.length, maxCasts, hideBoss, hideVariants, undeadOnly, levelsOn].filter(Boolean).length;
 
-  const sorters: Record<SortKey, (a: (typeof rows)[number], b: (typeof rows)[number]) => number> = {
+  type R = (typeof rows)[number];
+  const sorters: Record<SortKey, (a: R, b: R) => number> = {
     level: (a, b) => a.m.level - b.m.level,
     hp: (a, b) => a.m.hp - b.m.hp,
     exp: (a, b) => a.m.exp - b.m.exp,
-    expPerCast: (a, b) => (a.expPerCast ?? -1) - (b.expPerCast ?? -1),
-    casts: (a, b) => (a.casts90 ?? a.casts?.worst ?? 1e9) - (b.casts90 ?? b.casts?.worst ?? 1e9),
+    expPerCast: (a, b) => (a.k?.expPerCast ?? -1) - (b.k?.expPerCast ?? -1),
+    casts: (a, b) => (a.k?.c90 ?? 1e9) - (b.k?.c90 ?? 1e9) || (a.k?.mean ?? 0) - (b.k?.mean ?? 0),
     name: (a, b) => a.m.name.localeCompare(b.m.name),
   };
   rows.sort((a, b) => sorters[sortKey](a, b) * sortDir);
 
-  const th = (key: SortKey | null, label: string, num = false) => {
-    if (!key) return `<th scope="col"${num ? ' class="num"' : ""}>${label}</th>`;
-    const on = key === sortKey;
-    return `<th scope="col"${num ? ' class="num"' : ""}${on ? ` aria-sort="${sortDir === 1 ? "ascending" : "descending"}"` : ""}><button type="button" class="sort" data-sort="${key}">${label}<span aria-hidden="true">${on ? (sortDir === 1 ? "▲" : "▼") : ""}</span></button></th>`;
+  const th = (k: SortKey | null, label: string, num = false) => {
+    if (!k) return `<th scope="col"${num ? ' class="num"' : ""}>${label}</th>`;
+    const active = k === sortKey;
+    return `<th scope="col"${num ? ' class="num"' : ""}${active ? ` aria-sort="${sortDir === 1 ? "ascending" : "descending"}"` : ""}><button type="button" class="sort" data-sort="${k}">${label}${active ? `<span aria-hidden="true">${sortDir === 1 ? "▲" : "▼"}</span>` : ""}</button></th>`;
   };
+  const few = (n: number) => (n < 1e4 ? n0(n) : compact(n)); // training dummies take a million casts
+  const skillName = esc(skill?.name ?? tr("đánh thường", "basic attack"));
+  const toggle = (id: string, checked: boolean, label: string, cls = "") => `<label class="opt adv${cls}"><input type="checkbox" id="${id}" ${checked ? "checked" : ""}>${label}</label>`;
 
   paint(root, `
   <div class="card">
     <div class="card-head"><div><h2>${tr("Quái", "Monsters")}</h2>
-      <p class="desc">${tr(`Cột "Số lần" tính bằng <b>${esc(skill?.name ?? "đánh thường")}</b> với build hiện tại: số lần dùng để hạ 9/10 lần (nhanh nhất – chắc chắn). Cột "EXP / lần đánh" = EXP chia số lần đánh trung bình để hạ: số càng cao thì luyện con đó càng nhanh với build này. Bấm một con để mở trong tab Tính damage.`, `The "Casts" column uses <b>${esc(skill?.name ?? "basic attack")}</b> with your current build: casts that kill 9 times in 10 (best – always). "EXP / cast" = EXP divided by the average casts per kill: the higher, the faster you level on it with this build. Click a monster to open it in the Damage tab.`)}</p></div></div>
-    ${ready ? "" : `<div class="notice warn" style="margin-bottom:12px"><span class="ic">!</span><p>${tr("Chưa có nhân vật nên cột Số lần và EXP / lần đánh để trống. Nhập ở tab Tính damage.", "No character yet, so Casts and EXP / cast are empty. Enter one in the Damage tab.")} <button type="button" class="btn-link" id="to-calc">${tr("Mở tab Tính damage", "Open the Damage tab")}</button></p></div>`}
-    <div class="toolbar">
-      <label class="field grow"><span>${tr("Tìm", "Search")}</span><input type="search" id="q" placeholder="${esc(tr("Tên quái hoặc map…", "Monster or map name…"))}" value="${esc(query)}"></label>
-      <div class="field"><span>Level</span><span class="lv"><input type="number" inputmode="numeric" id="minLv" value="${minLv}" min="1" max="200" aria-label="${esc(tr("Level từ", "Level from"))}"> – <input type="number" inputmode="numeric" id="maxLv" value="${maxLv}" min="1" max="200" aria-label="${esc(tr("Level đến", "Level to"))}"></span></div>
-      ${myLevel ? `<button type="button" class="chip" id="near-me" aria-pressed="${minLv === Math.max(1, myLevel - 10) && maxLv === myLevel + 3}" data-tip="${esc(tr(`Level ${Math.max(1, myLevel - 10)}–${myLevel + 3}`, `Level ${Math.max(1, myLevel - 10)}–${myLevel + 3}`))}">${tr("Quanh level bạn", "Near your level")}</button>` : ""}
-      <label class="field"><span>${tr("Khu vực", "Area")}</span><select id="region"><option value="">${tr("Tất cả", "All")}</option>${regions.map((r) => `<option ${r === region ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
-      <label class="field"><span>${tr("Hạ trong tối đa", "Kill in at most")}</span><span class="lv"><input type="number" inputmode="numeric" id="maxCasts" min="1" max="99" value="${maxCasts ?? ""}" placeholder="–" ${ready ? "" : "disabled"} aria-describedby="maxcasts-unit"> <span id="maxcasts-unit" class="muted small">${tr("lần", "casts")}</span></span></label>
-    </div>
-    <div class="toolbar">
-      <div class="field"><span>${tr("Yếu nguyên tố", "Weak to")}</span><span class="chips">${ELEMENTS.map((e) => `<button type="button" class="chip el-chip" data-weak="${e}" aria-pressed="${weak.includes(e)}"><span class="el weak">${esc(e)}</span></button>`).join("")}</span></div>
-      <label class="check"><input type="checkbox" id="hideBoss" ${hideBoss ? "checked" : ""}> ${tr("Ẩn boss", "Hide bosses")}</label>
-      <label class="check"><input type="checkbox" id="hideVariants" ${hideVariants ? "checked" : ""}> ${tr("Ẩn bản PQ / map đặc biệt", "Hide PQ / special-map copies")}</label>
-      <label class="check"><input type="checkbox" id="undead" ${undeadOnly ? "checked" : ""}> ${tr("Chỉ undead (Heal gây damage)", "Undead only (Heal hurts them)")}</label>
-      ${filtersOn ? `<button type="button" class="btn" id="clear-filters">${tr(`Bỏ lọc (${filtersOn})`, `Clear filters (${filtersOn})`)}</button>` : ""}
-    </div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Bảng quái", "Monster table"))}">
-    <table class="dt clickable sticky-first">
-      <thead><tr>${th("name", tr("Tên", "Name"))}${th("level", "Lv", true)}${th("hp", "HP", true)}${th(null, "WDEF", true)}${th(null, "MDEF", true)}${th(null, "AVOID", true)}${th("exp", "EXP", true)}${th("expPerCast", tr("EXP / lần đánh", "EXP / cast"), true)}${th(null, tr("Nguyên tố", "Elements"))}${th("casts", tr("Số lần", "Casts"), true)}${th(null, tr("Xuất hiện ở", "Found in"))}</tr></thead>
+      <details class="howto"><summary>${tr("Cách đọc “Số lần” và “EXP / lần dùng”", "How to read “Casts” and “EXP / cast”")}</summary>
+        <p class="desc">${tr(`Tính bằng <b>${skillName}</b> với nhân vật hiện tại. <b>Số lần</b>: số lần dùng để hạ 9/10 con, trong ngoặc là may nhất – xui nhất. <b>EXP / lần dùng</b>: EXP chia số lần dùng trung bình để hạ${maxTargets > 1 ? `; skill này trúng tới ${maxTargets} con, chọn số con trúng ở ô “Trúng mỗi lần”` : ""}. Chưa tính đánh trượt và thời gian đi lại. Bấm một con để mở trong tab Tính damage.`, `Worked out with <b>${skillName}</b> and your current character. <b>Casts</b>: casts that kill 9 in 10, with luckiest – unluckiest in brackets. <b>EXP / cast</b>: EXP divided by the average casts per kill${maxTargets > 1 ? `; this skill hits up to ${maxTargets} monsters, set how many under “Hit per cast”` : ""}. Misses and walking time are not counted. Click a monster to open it in the Damage tab.`)}</p></details></div></div>
+    ${ready ? "" : `<div class="notice warn" style="margin-bottom:12px"><span class="ic">!</span><p>${tr("Chưa có nhân vật nên cột Số lần và EXP / lần dùng để trống. Nhập ở tab Tính damage.", "No character yet, so Casts and EXP / cast are empty. Enter one in the Damage tab.")} <button type="button" class="btn-link" id="to-calc">${tr("Mở tab Tính damage", "Open the Damage tab")}</button></p></div>`}
+    <form class="filters${panelOpen ? " open" : ""}" role="search" aria-label="${esc(tr("Lọc quái", "Filter monsters"))}" onsubmit="return false">
+      <label class="f grow"><span class="lab">${tr("Tìm", "Search")}</span><input type="search" id="q" placeholder="${esc(tr("Tên quái hoặc map…", "Monster or map name…"))}" value="${esc(query)}"></label>
+      <button type="button" class="tgl more-btn" id="more" aria-expanded="${panelOpen}">${tr("Bộ lọc", "Filters")}<span class="n">${filtersOn || ""}</span><svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <fieldset class="f lv adv"><legend class="lab">Level</legend><span class="pair"><input type="number" inputmode="numeric" id="minLv" value="${minLv}" min="1" max="200" aria-label="${esc(tr("Level từ", "Level from"))}">–<input type="number" inputmode="numeric" id="maxLv" value="${maxLv}" min="1" max="200" aria-label="${esc(tr("Level đến", "Level to"))}"></span></fieldset>
+      ${near ? `<button type="button" class="tgl near" id="near-me" aria-pressed="${isNear}" data-tip="Level ${near[0]}–${near[1]}">${tr("Quanh level bạn", "Near your level")}</button>` : ""}
+      <label class="f area adv"><span class="lab">${tr("Khu vực", "Area")}</span><select id="region"><option value="">${tr("Tất cả", "All")}</option>${regions.map((r) => `<option ${r === region ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
+      <label class="f kill adv"><span class="lab">${tr("Hạ trong tối đa", "Kill in at most")}</span><span class="unit"><input type="number" inputmode="numeric" id="maxCasts" min="1" max="99" value="${maxCasts ?? ""}" placeholder="${tr("bất kỳ", "any")}" ${ready ? "" : "disabled"} aria-describedby="maxcasts-unit"><span id="maxcasts-unit">${tr("lần", "casts")}</span></span></label>
+      ${maxTargets > 1 ? `<label class="f kill adv"><span class="lab">${tr("Trúng mỗi lần", "Hit per cast")}</span><span class="unit"><input type="number" inputmode="numeric" id="targets" min="1" max="${maxTargets}" value="${hits}" aria-describedby="targets-unit"><span id="targets-unit">${tr("con", "mobs")}</span></span></label>` : ""}
+      <span class="brk"></span>
+      <fieldset class="f weak adv"><legend class="lab">${tr("Yếu nguyên tố", "Weak to")}</legend><span class="seg2">${ELEMENTS.map((e) => `<button type="button" data-weak="${e}" aria-pressed="${weak.includes(e)}">${esc(e)}</button>`).join("")}</span></fieldset>
+      ${toggle("hideBoss", hideBoss, tr("Ẩn boss", "Hide bosses"))}
+      ${toggle("undead", undeadOnly, tr("Chỉ undead", "Undead only"))}
+      ${toggle("hideVariants", hideVariants, tr("Ẩn bản PQ, sự kiện", "Hide PQ and event copies"), " wide")}
+      <span class="end"><output aria-live="polite"><b>${rows.length}</b> / ${all.length}<span class="sr-only"> ${tr("quái", "monsters")}</span></output><button type="button" class="reset" id="clear-filters" ${filtersOn ? "" : "disabled"}>${tr("Bỏ lọc", "Clear")}${filtersOn ? ` (${filtersOn})` : ""}</button></span>
+    </form>
+    <div class="table-wrap mobs" tabindex="0" role="region" aria-label="${esc(tr("Bảng quái", "Monster table"))}">
+    <table class="dt clickable mob">
+      <thead><tr>${th("name", tr("Tên", "Name"))}${th("level", "Lv", true)}${th("hp", "HP", true)}${th(null, "WDEF", true)}${th(null, "MDEF", true)}${th(null, "AVOID", true)}${th("exp", "EXP", true)}${th("casts", tr("Số lần", "Casts"), true)}${th("expPerCast", tr("EXP / lần", "EXP / cast"), true)}${th(null, tr("Nguyên tố", "Elements"))}${th(null, tr("Xuất hiện ở", "Found in"))}</tr></thead>
       <tbody>
-      ${rows.map(({ m, casts, casts90, meanCasts: mc, expPerCast }) => `
+      ${rows.map(({ m, k }) => `
         <tr data-id="${m.id}" class="${m.id === state.monsterId ? "sel" : ""}" tabindex="0">
-          <td class="name"><span class="namecell">${iconOf(m, 32)}<span>${esc(m.name)}${m.isBoss ? ` <span class="tag warn">Boss</span>` : ""}${special.has(m.id) ? ` <span class="tag" data-tip="${esc(tr("Không gặp ở map thường: bản trong PQ hoặc map đặc biệt, boss được triệu hồi, quái sự kiện hoặc quái thử", "Not met on ordinary maps: a party-quest or special-map copy, a summoned boss, an event or a test monster"))}">${tr("đặc biệt", "special")}</span>` : ""}</span></span></td>
-          <td class="num">${m.level}</td><td class="num">${n0(m.hp)}</td><td class="num">${m.wdef}</td><td class="num">${m.mdef}</td><td class="num">${m.eva}</td><td class="num">${n0(m.exp)}</td><td class="num">${expPerCast !== null && mc !== null ? `<span data-tip="${esc(tr(`${n0(m.exp)} EXP ÷ trung bình ${n1(mc)} lần đánh để hạ`, `${n0(m.exp)} EXP ÷ ${n1(mc)} casts per kill on average`))}" tabindex="0">${n1(expPerCast)}</span>` : "–"}</td>
-          <td>${Object.entries(m.elements).map(([k, v]) => `<span class="el ${v.toLowerCase()}">${esc(k)}</span>`).join(" ")}</td>
-          <td class="num">${casts ? `<b>${casts90 ?? "–"}</b> <span class="muted">(${casts.best}–${casts.worst})</span>` : "–"}</td>
+          <td class="name"><span class="namecell">${iconOf(m, 32)}<span>${esc(m.name)}${m.isBoss ? ` <span class="tag warn">Boss</span>` : ""}${special.has(m.id) ? ` <span class="tag" data-tip="${esc(tr("Không gặp ở map thường: bản trong PQ hoặc map đặc biệt, boss được triệu hồi, quái sự kiện hoặc quái thử", "Not met on ordinary maps: a party-quest or special-map copy, a summoned boss, an event or a test monster"))}">${tr("đặc biệt", "special")}</span>` : ""}<small class="sub">Lv ${m.level} · HP ${n0(m.hp)}</small></span></span></td>
+          <td class="num">${m.level}</td><td class="num">${n0(m.hp)}</td><td class="num">${m.wdef}</td><td class="num">${m.mdef}</td><td class="num">${m.eva}</td><td class="num">${n0(m.exp)}</td>
+          <td class="num">${k ? `<b>${few(k.c90)}</b>${k.best === k.worst ? "" : `<span class="range">${few(k.best)}–${few(k.worst)}</span>`}` : "–"}</td>
+          <td class="num">${k ? `<span data-tip="${esc(hits > 1 ? tr(`${n0(m.exp)} EXP, trúng ${hits} con mỗi lần, con đầu cần trung bình ${n1(k.mean)} lần`, `${n0(m.exp)} EXP, ${hits} monsters hit per cast, the first takes ${n1(k.mean)} casts on average`) : tr(`${n0(m.exp)} EXP ÷ trung bình ${n1(k.mean)} lần dùng để hạ`, `${n0(m.exp)} EXP ÷ ${n1(k.mean)} casts per kill on average`))}">${n1(k.expPerCast)}</span>` : "–"}</td>
+          <td class="els">${Object.entries(m.elements).map(([e, v]) => elementTag(e, v)).join(" ")}</td>
           <td class="maps">${esc(m.maps.slice(0, 2).join(" · "))}${m.maps.length > 2 ? ` <span class="muted">+${m.maps.length - 2}</span>` : ""}</td>
         </tr>`).join("")}
+      ${rows.length ? "" : `<tr class="none"><td colspan="11">${minLv > maxLv
+        ? tr(`Level từ (${minLv}) đang lớn hơn level đến (${maxLv}).`, `“Level from” (${minLv}) is above “level to” (${maxLv}).`)
+        : tr("Không có quái nào khớp các bộ lọc đang chọn.", "No monster matches the current filters.")} <button type="button" class="btn-link" id="none-clear">${tr("Bỏ lọc", "Clear filters")}</button></td></tr>`}
       </tbody>
-      <caption>${tr(`${rows.length} quái. Dữ liệu từ file game (OSMS). Drop rate nằm ở server nên không có.`, `${rows.length} monsters. Data from the game files (OSMS). Drop rates live on the server, so they are not here.`)}</caption>
+      <caption>${tr("Dữ liệu từ file game (OSMS). Drop rate nằm ở server nên không có.", "Data from the game files (OSMS). Drop rates live on the server, so they are not here.")}</caption>
     </table></div>
   </div>`);
 
   // the click that ends an edit can also leave this tab: draw only while it is still open
   const redraw = () => { if (root.querySelector("#q")) renderMonsters(root, data, goToCalc); };
   const rerender = () => rerenderSoon(redraw);
-  on(root.querySelector("#to-calc"), "click", goToCalc);
-  on(root.querySelector("#q"), "input", (e) => { query = (e.target as HTMLInputElement).value; rerender(); });
-  on(root.querySelector("#minLv"), "change", (e) => { minLv = Number((e.target as HTMLInputElement).value) || 1; rerender(); });
-  on(root.querySelector("#maxLv"), "change", (e) => { maxLv = Number((e.target as HTMLInputElement).value) || 200; rerender(); });
-  on(root.querySelector("#hideBoss"), "change", (e) => { hideBoss = (e.target as HTMLInputElement).checked; rerender(); });
-  on(root.querySelector("#hideVariants"), "change", (e) => { hideVariants = (e.target as HTMLInputElement).checked; rerender(); });
-  on(root.querySelector("#undead"), "change", (e) => { undeadOnly = (e.target as HTMLInputElement).checked; rerender(); });
-  on(root.querySelector("#region"), "change", (e) => { region = (e.target as HTMLSelectElement).value; rerender(); });
-  on(root.querySelector("#maxCasts"), "change", (e) => { const v = Number((e.target as HTMLInputElement).value); maxCasts = v > 0 ? v : null; rerender(); });
+  const $$ = (sel: string) => root.querySelector(sel);
+  const num = (e: Event, fallback: number) => Math.max(1, Math.round(Number((e.target as HTMLInputElement).value)) || fallback);
+  const checked = (e: Event) => (e.target as HTMLInputElement).checked;
+  on($$("#to-calc"), "click", goToCalc);
+  on($$("#q"), "input", (e) => { query = (e.target as HTMLInputElement).value; rerender(); });
+  on($$("#minLv"), "change", (e) => { minLv = num(e, 1); rerender(); });
+  on($$("#maxLv"), "change", (e) => { maxLv = num(e, 200); rerender(); });
+  on($$("#maxCasts"), "change", (e) => { const v = Number((e.target as HTMLInputElement).value); maxCasts = v > 0 ? Math.round(v) : null; rerender(); });
+  on($$("#targets"), "change", (e) => { targets = Math.min(maxTargets, num(e, 1)); rerender(); });
+  on($$("#hideBoss"), "change", (e) => { hideBoss = checked(e); rerender(); });
+  on($$("#hideVariants"), "change", (e) => { hideVariants = checked(e); rerender(); });
+  on($$("#undead"), "change", (e) => { undeadOnly = checked(e); rerender(); });
+  on($$("#region"), "change", (e) => { region = (e.target as HTMLSelectElement).value; rerender(); });
   root.querySelectorAll<HTMLButtonElement>("[data-weak]").forEach((b) => on(b, "click", () => {
     const el = b.dataset.weak!;
     weak = weak.includes(el) ? weak.filter((x) => x !== el) : [...weak, el];
     rerender();
   }));
-  on(root.querySelector("#near-me"), "click", () => {
-    if (!myLevel) return;
-    const on = minLv === Math.max(1, myLevel - 10) && maxLv === myLevel + 3;
-    [minLv, maxLv] = on ? [1, 200] : [Math.max(1, myLevel - 10), myLevel + 3];
+  on($$("#near-me"), "click", () => {
+    if (!near) return;
+    [minLv, maxLv] = isNear ? [1, 200] : near;
     rerender();
   });
-  on(root.querySelector("#clear-filters"), "click", () => {
+  const clear = () => {
     query = ""; region = ""; weak = []; maxCasts = null; hideBoss = false; hideVariants = false; undeadOnly = false; minLv = 1; maxLv = 200;
     rerender();
-  });
+  };
+  on($$("#clear-filters"), "click", clear);
+  on($$("#none-clear"), "click", clear);
+  on($$("#more"), "click", () => { panelOpen = !panelOpen; rerender(); });
   root.querySelectorAll<HTMLButtonElement>("button.sort").forEach((b) => on(b, "click", () => {
     const k = b.dataset.sort as SortKey;
     if (k === sortKey) sortDir = sortDir === 1 ? -1 : 1;
     else { sortKey = k; sortDir = k === "exp" || k === "expPerCast" ? -1 : 1; }
     rerender();
   }));
-  root.querySelectorAll<HTMLTableRowElement>("tbody tr").forEach((row) => {
+  root.querySelectorAll<HTMLTableRowElement>("tbody tr[data-id]").forEach((row) => {
     const open = () => { setState({ monsterId: Number(row.dataset.id) }); goToCalc(); };
     on(row, "click", open);
     on(row, "keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open(); } });
   });
 }
-
-export type { Monster };

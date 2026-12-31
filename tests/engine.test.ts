@@ -2,10 +2,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import goldens from "./golden/attack-range.json";
 import {
-  computeAttack, defenseMultiplier, displayAttackRange, getRuleset, inferWatkFromDisplay,
-  levelGapMultiplier, masteryFactor, physicalRange, pierceMultiplier, primaryPerWatk,
+  castsAtConfidence, computeAttack, defenseMultiplier, displayAttackRange, getRuleset, hitModel, inferWatkFromDisplay,
+  killChance, killCurve, levelGapMultiplier, meanCasts, masteryFactor, physicalRange, pierceMultiplier, primaryPerWatk,
   RULESET_V2_1_0, RULESET_V3_0_0,
-  type CharacterInput, type MonsterInput, type SkillInfo, type WeaponType,
+  type AttackSpec, type CharacterInput, type MonsterInput, type SkillInfo, type WeaponType,
 } from "../src/engine";
 
 function char(over: Partial<CharacterInput> = {}): CharacterInput {
@@ -74,23 +74,25 @@ describe("attack vs monster", () => {
     const mod = 100 / 120;
     expect(r.main.perHit.min).toBe(Math.trunc(637.978 * 1.8 * mod));
     expect(r.main.perHit.maxCrit).toBe(Math.trunc(815.392 * 1.8 * mod * 1.57));
-    expect(r.main.castsToKill.best).toBeLessThanOrEqual(r.main.castsToKill.expected!);
-    expect(r.main.castsToKill.expected!).toBeLessThanOrEqual(r.main.castsToKill.worst);
+    const mean = meanCasts(hitModel(char(), MYEWOOD, RULESET_V3_0_0, { skill: IRON_ARROW, skillLevel: 30 })!, MYEWOOD.hp);
+    expect(mean).toBeGreaterThanOrEqual(r.main.castsToKill.best);
+    expect(mean).toBeLessThanOrEqual(r.main.castsToKill.worst);
   });
 
-  it("Iron Arrow on a later target shows both pierce variants", () => {
-    const r = computeAttack(char(), MYEWOOD, RULESET_V3_0_0, { skill: IRON_ARROW, skillLevel: 30, targetIndex: 3 });
-    expect(r.ok && r.variants.length).toBe(1);
+  it("each later Iron Arrow target takes 80% of the one before", () => {
+    const at = (targetIndex: number) => {
+      const r = computeAttack(char(), MYEWOOD, RULESET_V3_0_0, { skill: IRON_ARROW, skillLevel: 30, targetIndex });
+      if (!r.ok) throw new Error("attack failed");
+      return r.main.mods.pierce;
+    };
+    expect([0, 1, 2, 5].map(at).map((x) => Math.round(x * 100))).toEqual([100, 80, 64, 33]);
   });
 
-  it("first target has no pierce variant", () => {
-    const r = computeAttack(char(), MYEWOOD, RULESET_V3_0_0, { skill: IRON_ARROW, skillLevel: 30, targetIndex: 0 });
-    expect(r.ok && r.variants.length).toBe(0);
-  });
-
-  it("staff swing shows a dual result because sources disagree", () => {
+  it("when sources disagree on a multiplier, every reading is returned", () => {
+    const two = structuredClone(RULESET_V3_0_0);
+    two.weapons.staff.mult.swing!.push({ value: 2.2, source: "other", confidence: "model" });
     const mage = char({ weapon: "staff", stats: { STR: 4, DEX: 20, INT: 300, LUK: 30 }, totalWatk: 40, masteryLevel: 0 });
-    const r = computeAttack(mage, MYEWOOD, RULESET_V3_0_0, { skillLevel: 1, meleeAction: "swing" });
+    const r = computeAttack(mage, MYEWOOD, two, { skillLevel: 1, meleeAction: "swing" });
     expect(r.ok && r.variants.length).toBe(1);
   });
 
@@ -99,6 +101,95 @@ describe("attack vs monster", () => {
     expect(v).not.toBeNull();
     expect(v!).toBeGreaterThan(4.2);
     expect(v!).toBeLessThan(4.6);
+  });
+});
+
+describe("swinging and stabbing", () => {
+  const spear = char({ level: 50, weapon: "spear", stats: { STR: 230, DEX: 45, INT: 4, LUK: 4 }, totalWatk: 90, critRatePct: 5, critDamagePct: 120 });
+
+  it("an ordinary attack swings 60% and stabs 40% of the time", () => {
+    const w = (over: Partial<AttackSpec> = {}, c = spear) => {
+      const r = computeAttack(c, MYEWOOD, RULESET_V3_0_0, { skillLevel: 1, ...over });
+      if (!r.ok) throw new Error("attack failed");
+      return r.main;
+    };
+    expect(w().terms.W).toBeCloseTo(2.3, 12); // 0.6 × 1.5 + 0.4 × 3.5
+    expect(w().perHit.expected).toBeCloseTo(0.6 * w({ meleeAction: "swing" }).perHit.expected + 0.4 * w({ meleeAction: "stab" }).perHit.expected, 6);
+    expect(w().perHit.min).toBe(w({ meleeAction: "swing" }).perHit.min);
+    expect(w().perHit.maxCrit).toBe(w({ meleeAction: "stab" }).perHit.maxCrit);
+  });
+
+  it("the character window runs from the weaker MIN to the stronger MAX", () => {
+    const both = displayAttackRange(spear, RULESET_V3_0_0);
+    expect(both.min).toBe(displayAttackRange(spear, RULESET_V3_0_0, "swing").min);
+    expect(both.max).toBe(displayAttackRange(spear, RULESET_V3_0_0, "stab").max);
+    const { totalWatk: _w, ...rest } = spear;
+    expect(inferWatkFromDisplay(rest, RULESET_V3_0_0, both)).toEqual([90]);
+  });
+
+  it("the kill chance of a mixed attack matches a simulation", () => {
+    const m = hitModel(spear, MYEWOOD, RULESET_V3_0_0, { skillLevel: 1 })!;
+    let seed = 1;
+    const rand = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+    let ok = 0;
+    for (let t = 0; t < 40000; t++) {
+      let left = MYEWOOD.hp;
+      for (let h = 0; h < 8; h++) {
+        const x = rand() < m.parts[0]!.p ? m.parts[0]! : m.parts[1]!;
+        left -= Math.floor(m.mod * (x.base + x.a * rand() + x.b * rand()) * (rand() < m.critRate ? m.critHit : 1));
+      }
+      if (left <= 0) ok++;
+    }
+    expect(Math.abs(killChance(m, MYEWOOD.hp, 8) - ok / 40000)).toBeLessThan(0.012);
+  });
+
+  it("fixed skills: Savage Blow stabs, Final Attack with a spear stabs, with a polearm swings", () => {
+    const W = (id: number, weapon: WeaponType) => {
+      const s: SkillInfo = { ...IRON_ARROW, id, projectile: false };
+      const r = computeAttack({ ...spear, weapon }, MYEWOOD, RULESET_V3_0_0, { skill: s, skillLevel: 30 });
+      return r.ok ? r.main.terms.W : null;
+    };
+    expect([W(4201003, "dagger"), W(1301000, "spear"), W(1301001, "polearm"), W(1301005, "spear")]).toEqual([2, 3.5, 3.5, 2.5]);
+  });
+});
+
+describe("edges", () => {
+  const casts = (over: Partial<CharacterInput>) => {
+    const r = computeAttack(char(over), MYEWOOD, RULESET_V3_0_0, { skill: IRON_ARROW, skillLevel: 30 });
+    if (!r.ok) throw new Error("attack failed");
+    return r.main;
+  };
+  it("no crit at 0%, always a crit at 100%", () => {
+    expect(casts({ critRatePct: 0 }).perHit.maxCrit).toBe(casts({ critRatePct: 0 }).perHit.maxNoCrit);
+    const sure = casts({ critRatePct: 100 });
+    expect(sure.perHit.min).toBe(Math.floor(637.978 * 1.8 * (100 / 120) * 1.57));
+    expect(sure.castsToKill.worst).toBeLessThan(casts({}).castsToKill.worst);
+    const knock: SkillInfo = { ...IRON_ARROW, id: 3001003, projectile: false };
+    const r = computeAttack(char(), MYEWOOD, RULESET_V3_0_0, { skill: knock, skillLevel: 30 });
+    expect(r.ok && r.main.mods.critExpected).toBeCloseTo(1.57, 12); // Power Knockback
+  });
+  it("small damage at low level: the chance matches a simulation", () => {
+    const m = hitModel(char({ level: 10, weapon: "staff", stats: { STR: 4, DEX: 4, INT: 35, LUK: 15 }, totalMatk: 18, critRatePct: 5, critDamagePct: 120 }), { name: "x", level: 12, hp: 200, wdef: 0, mdef: 10 }, RULESET_V3_0_0,
+      { skill: { ...IRON_ARROW, id: 2001002, kind: "magic", levels: [{ mad: 100, mastery: 10 }] }, skillLevel: 1 })!;
+    let seed = 7;
+    const rand = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+    const n = castsAtConfidence(m, 200, 0.5);
+    let ok = 0;
+    for (let t = 0; t < 60000; t++) {
+      let left = 200;
+      for (let h = 0; h < n; h++) left -= Math.floor(m.mod * (m.parts[0]!.base + m.parts[0]!.a * rand()) * (rand() < m.critRate ? m.critHit : 1));
+      if (left <= 0) ok++;
+    }
+    expect(Math.abs(killChance(m, 200, n) - ok / 60000)).toBeLessThan(0.01);
+  });
+  it("tough monsters: the curve covers the counts where the chance moves", () => {
+    const m = hitModel(char(), { ...MYEWOOD, hp: 325400 }, RULESET_V3_0_0, { skill: IRON_ARROW, skillLevel: 30 })!;
+    const c = killCurve(m, 325400);
+    expect(c.casts).toContain(castsAtConfidence(m, 325400, 0.9));
+    expect(c.casts.length).toBeLessThanOrEqual(12);
+    expect(c.p[0]).toBeLessThan(0.2);
+    expect(c.p.at(-1)).toBeGreaterThan(0.999);
+    expect(Math.abs(meanCasts(m, 325400) - 325400 / casts({}).perCast.expected)).toBeLessThan(1);
   });
 });
 
@@ -136,7 +227,7 @@ describe("properties", () => {
   it("final damage per hit always lands in [1, 99999]", () => {
     fc.assert(fc.property(arbChar, fc.integer({ min: 0, max: 2000 }), fc.integer({ min: 1, max: 200 }), (a, def, mobLv) => {
       const c = char({ level: a.level, stats: { STR: a.STR, DEX: a.DEX, INT: 4, LUK: a.LUK }, totalWatk: a.watk, weapon: a.weapon, masteryLevel: a.mastery });
-      const r = computeAttack(c, { name: "x", level: mobLv, hp: 1000, wdef: def, mdef: 0 }, RULESET_V3_0_0, { skillLevel: 1, simulate: false });
+      const r = computeAttack(c, { name: "x", level: mobLv, hp: 1000, wdef: def, mdef: 0 }, RULESET_V3_0_0, { skillLevel: 1 });
       if (!r.ok) return true;
       const h = r.main.perHit;
       return h.min >= 1 && h.maxCrit <= 99999 && h.min <= h.maxNoCrit && h.maxNoCrit <= h.maxCrit;

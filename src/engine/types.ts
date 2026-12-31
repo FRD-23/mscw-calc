@@ -12,8 +12,12 @@ export type WeaponType =
   | "wand" | "staff"
   | "barehand";
 
-/** How the weapon is used in one attack. "close" = a ranged weapon hitting up close. */
-export type Action = "swing" | "stab" | "shoot" | "mixed" | "closeSwing" | "closeStab";
+/**
+ * How the weapon is used in one attack. "natural" = the weapon's own odds of
+ * swinging or stabbing; "mixed" = the fixed midpoint of the two (Rush);
+ * "close" = a ranged weapon hitting up close.
+ */
+export type Action = "natural" | "swing" | "stab" | "shoot" | "mixed" | "closeSwing" | "closeStab";
 
 export type StatName = "STR" | "DEX" | "INT" | "LUK";
 
@@ -58,6 +62,8 @@ export interface Ruleset {
     apDiv: { normal: number; closeSwing: number; closeStab: number };
     mastery: { scale: number; offset: number; div: number };
     magicIntDiv: number;
+    /** Chance that an ordinary melee attack swings (it stabs otherwise). */
+    swingOdds: number;
     crit: { baseRate: number; baseDamage: number };
     levelGap: { quadK: number; linK: number; quadMaxGap: number };
     elements: { Immune: number; Strong: number; Neutral: number; Weak: number };
@@ -77,6 +83,8 @@ export interface SkillOverride {
   unsupported?: Text; // reason the engine cannot compute this skill yet
   element?: string; // spell element, matched against monster `elements` keys
   pierce?: boolean; // later targets take reduced damage (Iron Arrow)
+  alwaysCrit?: boolean; // every hit is a critical (Power Knockback)
+  mobCount?: number; // targets per cast where the client data does not say (Arrow Bomb)
   note?: Text;
 }
 
@@ -89,7 +97,9 @@ export interface SkillLevel {
   attackCount?: number;
   bulletCount?: number;
   mpCon?: number;
-  prop?: number; // proc chance % (Final Attack)
+  prop?: number; // proc chance % (Final Attack, bleed, burn)
+  dot?: number; // damage over time: % (bleed) or Basic Attack (burn, poison), shown but not counted
+  dotTime?: number; // seconds
 }
 
 export interface SkillInfo {

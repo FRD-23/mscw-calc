@@ -88,10 +88,17 @@ export function $(sel: string, root: ParentNode = document): HTMLElement {
   return el as HTMLElement;
 }
 
+/** A monster's element with the word, not only the colour: "Fire · yếu". */
+export function elementTag(name: string, res: "Weak" | "Strong" | "Immune"): string {
+  return `<span class="el ${res.toLowerCase()}">${esc(name)} · ${esc(tr({ Weak: "yếu", Strong: "kháng", Immune: "miễn" }[res], { Weak: "weak", Strong: "strong", Immune: "immune" }[res]))}</span>`;
+}
+
+/** "today" / "yesterday" by the reader's calendar, not by 24-hour blocks. */
 export function timeAgo(iso: string): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return tr("không rõ", "unknown");
-  const days = Math.floor((Date.now() - t) / 86400000);
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return tr("không rõ", "unknown");
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(new Date()) - day(t)) / 86400000);
   if (days <= 0) return tr("hôm nay", "today");
   if (days === 1) return tr("hôm qua", "yesterday");
   return tr(`${days} ngày trước`, `${days} days ago`);

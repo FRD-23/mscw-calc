@@ -10,7 +10,7 @@ export interface ViewState {
   scroll?: Record<string, number>; // window.scrollY per tab
   monsters?: {
     query: string; minLv: number; maxLv: number; sortKey: string; sortDir: 1 | -1; hideBoss: boolean;
-    region?: string; weak?: string[]; maxCasts?: number | null; hideVariants?: boolean; undead?: boolean;
+    region?: string; weak?: string[]; maxCasts?: number | null; hideVariants?: boolean; undead?: boolean; targets?: number; open?: boolean;
   };
   patch?: { selectedId: string | null; group: string };
   sampleLevel?: number;

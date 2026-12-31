@@ -149,12 +149,33 @@ export function buildMonsters(monsters, maps) {
   }));
 }
 
-const SKILL_KEYS = ["damage", "mad", "mastery", "mobCount", "attackCount", "bulletCount", "mpCon", "prop", "crtX", "crdX", "x", "indiePad", "indieMad", "time"];
+const SKILL_KEYS = ["damage", "mad", "mastery", "mobCount", "attackCount", "bulletCount", "mpCon", "prop", "crtX", "crdX", "x", "indiePad", "indieMad", "time", "dot", "dotTime"];
+const ATTACKS = new Set(["attack", "action_hitbox", "weapon_projectile", "magic_projectile"]);
+/** Arrow Bomb and Poison Breath leave their damage out of the number fields: read it from the level text. */
+function damageFromText(skill, levels) {
+  if (!ATTACKS.has(skill.mechanics) || levels.some((l) => (l.damage ?? 0) > 0 || (l.mad ?? 0) > 0)) return levels;
+  const texts = skill.level_descriptions ?? [];
+  if (texts.length !== levels.length) return levels;
+  const num = (re, i) => { const m = re.exec(texts[i] ?? ""); return m ? Number(m[1]) : undefined; };
+  return levels.map((lv, i) => {
+    const got = {
+      damage: num(/(?:^|[;,]\s*)damage (\d+)%/i, i),
+      mad: num(/(?:^|[;,]\s*)Basic Attack (\d+)/i, i),
+      mastery: num(/Mastery level (\d+)/i, i),
+      dot: num(/deals (\d+) Basic Attack over/i, i),
+      dotTime: num(/Basic Attack over (\d+) sec/i, i),
+      prop: num(/(\d+)% success rate/i, i),
+    };
+    if (got.damage === undefined && got.mad === undefined) return lv;
+    return { ...lv, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v !== undefined)) };
+  });
+}
+
 export function buildSkills(skills) {
   return skills
     .filter((s) => s.class_name && Array.isArray(s.levels) && s.levels.length > 0)
     .map((s) => {
-      const levels = s.levels.map((lv) => Object.fromEntries(SKILL_KEYS.filter((k) => typeof lv[k] === "number").map((k) => [k, lv[k]])));
+      const levels = damageFromText(s, s.levels.map((lv) => Object.fromEntries(SKILL_KEYS.filter((k) => typeof lv[k] === "number").map((k) => [k, lv[k]]))));
       const hasMad = levels.some((l) => (l.mad ?? 0) > 0);
       const hasDmg = levels.some((l) => (l.damage ?? 0) > 0);
       return {

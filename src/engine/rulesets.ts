@@ -81,16 +81,7 @@ const MULT_V3: MultTable = {
     mixed: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
   },
   staff: {
-    swing: [
-      { value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" },
-      {
-        value: 2.1,
-        source: "u4n.com",
-        url: "https://www.u4n.com/news/maplestory-classic-world-december-update-hidden-changes.html",
-        confidence: "model",
-        note: "Article claims staves hit ~17% harder (1.8 x 1.17 ≈ 2.1); conflicts with MeowDB",
-      },
-    ],
+    swing: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
     stab: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
     mixed: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
   },
@@ -104,24 +95,35 @@ const BASE_CONSTANTS: Ruleset["constants"] = {
   apDiv: { normal: 50, closeSwing: 150, closeStab: 50 },
   mastery: { scale: 0.7, offset: 0.1, div: 10 },
   magicIntDiv: 125,
+  swingOdds: 0.6, // NiaDB: an ordinary melee attack swings 60% of the time, stabs 40%
   crit: { baseRate: 0.05, baseDamage: 0.2 },
   levelGap: { quadK: 0.005, linK: 0.05, quadMaxGap: 9 },
   elements: { Immune: 0, Strong: 0.75, Neutral: 1, Weak: 1.25 },
   cap: { min: 1, max: 99999 },
   pierceFalloff: [
-    { value: "compound08", source: "MeowDB", url: MEOWDB_DMG, confidence: "published", note: "0.8^i" },
-    { value: "linear02", source: "MeowDB class page", url: "https://meowdb.com/msclassic/classes/crossbowman", confidence: "model", note: "'later targets lose 20%' could also mean a flat -20% per target" },
+    { value: "compound08", source: "MeowDB", url: "https://meowdb.com/msclassic/guides/crossbowman-class-guide", confidence: "published", note: "0.8^i" },
   ],
 };
 
+const PROC = T(
+  "Final Attack không bấm được ngay: mỗi lần đánh skill có 25% cơ hội mở nó trong 60 giây.",
+  "Final Attack is not always ready: each attack skill has a 25% chance to unlock it for 60 seconds.",
+);
 const SKILL_OVERRIDES: Ruleset["skillOverrides"] = {
   "3001003": {
     action: "closeSwing",
+    alwaysCrit: true,
     note: T(
-      "Power Knockback dùng đòn đánh cận của vũ khí tầm xa (MeowDB): StatDiv 300. Chưa rõ là chém hay đâm.",
-      "Power Knockback uses the ranged weapon's close-range hit (MeowDB): StatDiv 300. Swing or stab is not confirmed.",
+      "Power Knockback luôn crit (mô tả skill) và dùng đòn đánh cận của vũ khí tầm xa (NiaDB).",
+      "Power Knockback always crits (skill text) and uses the ranged weapon's close-range hit (NiaDB).",
     ),
   },
+  "4001002": { action: "stab" }, // Double Stab
+  "4201003": { action: "stab" }, // Savage Blow
+  "1101005": { action: "mixed" }, "1201005": { action: "mixed" }, "1301005": { action: "mixed" }, // Rush
+  "1101000": { note: PROC }, "1201000": { note: PROC }, "3101000": { note: PROC }, "3201000": { note: PROC },
+  "1101001": { action: "swing", note: PROC }, "1201001": { action: "swing", note: PROC },
+  "1301001": { action: "swing", note: PROC }, "1301000": { action: "stab", note: PROC },
   "4001003": { action: "shoot", weaponMult: 3.0, fixedMastery: 0.5, note: T("Lucky Seven: W = 3.0, M = 0.5 (MeowDB).", "Lucky Seven: W = 3.0, M = 0.5 (MeowDB).") },
   "4101002": { action: "shoot", weaponMult: 2.5, note: T("Drain: W = 2.5 (MeowDB).", "Drain: W = 2.5 (MeowDB).") },
   "3201004": {
@@ -131,13 +133,17 @@ const SKILL_OVERRIDES: Ruleset["skillOverrides"] = {
       "Iron Arrow: targets further back take less damage. Use 'Target number' to see them.",
     ),
   },
-  "3101004": { unsupported: T("Damage nổ của Arrow Bomb chưa có trong dữ liệu client.", "Arrow Bomb's explosion damage is not in the client data.") },
+  "3101004": {
+    weaponMult: 2.5,
+    mobCount: 6,
+    note: T(
+      "Arrow Bomb: đây là damage của vụ nổ, trúng tới 6 con (NiaDB). Mũi tên có gây thêm damage cho con đầu hay không thì chưa rõ.",
+      "Arrow Bomb: this is the explosion, which hits up to 6 monsters (NiaDB). Whether the arrow itself also damages the first one is not known.",
+    ),
+  },
   "1000": { unsupported: T("Three Snails gây damage cố định.", "Three Snails deals fixed damage.") },
   "2101003": { element: "Fire" },
-  "2101004": {
-    element: "Poison",
-    unsupported: T("Chỉ số damage của Poison Breath không có trong dữ liệu client.", "Poison Breath's damage values are not in the client data."),
-  },
+  "2101004": { element: "Poison" },
   "2201003": { element: "Ice" },
   "2201004": { element: "Lightning" },
   "2301004": { element: "Holy" },
@@ -173,17 +179,18 @@ export const RULESET_V2_1_0: Ruleset = {
   id: "v2.1.0",
   patch: T("v2.1.0 (trước Hearth and Hollow)", "v2.1.0 (before Hearth and Hollow)"),
   effectiveFrom: "2026-11-23",
-  notes: T("Hệ số trước 9/12, theo guide ngày 21/10 của MeowDB.", "Multipliers before Dec 9, from MeowDB's Oct 21 guide."),
+  notes: T("Hệ số vũ khí trước 9/12, theo guide ngày 21/10 của MeowDB. % damage của skill vẫn là số hiện tại.", "Weapon multipliers before Dec 9, from MeowDB's Oct 21 guide. Skill damage % is still today's."),
   constants: BASE_CONSTANTS,
   weapons: buildWeapons(MULT_V2),
-  skillOverrides: SKILL_OVERRIDES,
+  // Before Dec 9, Final Attack with these weapons used the midpoint of swing and stab.
+  skillOverrides: { ...SKILL_OVERRIDES, ...Object.fromEntries(["1101001", "1201001", "1301000", "1301001"].map((id) => [id, { action: "mixed" as const, note: PROC }])) },
 };
 
 export const RULESETS: Ruleset[] = [RULESET_V3_0_0, RULESET_V2_1_0];
 export const DEFAULT_RULESET = RULESET_V3_0_0;
 
+/** Saved builds hold LATEST unless the reader picked an older patch, so they move on with a new ruleset. */
+export const LATEST = "latest";
 export function getRuleset(id: string): Ruleset {
-  const r = RULESETS.find((x) => x.id === id);
-  if (!r) throw new Error(`Unknown ruleset: ${id}`);
-  return r;
+  return RULESETS.find((x) => x.id === id) ?? DEFAULT_RULESET;
 }

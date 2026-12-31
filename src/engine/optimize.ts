@@ -33,7 +33,7 @@ export function applyUpgrade(char: CharacterInput, u: Upgrade): CharacterInput {
 }
 
 function expectedPerCast(char: CharacterInput, monster: MonsterInput, rs: Ruleset, spec: AttackSpec): number | null {
-  const r = computeAttack(char, monster, rs, { ...spec, simulate: false });
+  const r = computeAttack(char, monster, rs, spec);
   return r.ok ? r.main.perCast.expected : null;
 }
 

@@ -32,7 +32,7 @@ describe("attack skills and weapons", () => {
   it("no skill in the game data can crash a job's damage tab", () => {
     const real = JSON.parse(readFileSync(new URL("../public/data/skills.json", import.meta.url), "utf8")) as SkillData[];
     for (const rs of RULESETS) for (const job of JOBS) for (const weapon of job.weapons) for (const skill of attackSkillsFor(job, real, weapon)) {
-      const spec = { skill, skillLevel: skill.levels.length, simulate: false };
+      const spec = { skill, skillLevel: skill.levels.length };
       expect(computeAttack(char(weapon), TARGET, rs, spec).ok, `${weapon} · ${skill.name}`).toBe(hitModel(char(weapon), TARGET, rs, spec) !== null);
     }
   });

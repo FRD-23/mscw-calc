@@ -11,7 +11,7 @@ export function renderSources(root: HTMLElement, data: GameData): void {
     <table class="kv" style="max-width:640px">
       <tr><th>${tr("Build client", "Client build")}</th><td><code>${esc(m.clientBuild.slice(0, 12))}</code></td></tr>
       <tr><th>${tr("Dữ liệu OSMS cập nhật", "OSMS data updated")}</th><td>${esc(m.dataUpdatedAt)}</td></tr>
-      <tr><th>${tr("Lần đồng bộ gần nhất", "Last sync")}</th><td>${esc(m.syncedAt)} (${timeAgo(m.syncedAt)})</td></tr>
+      <tr><th>${tr("File trên web đổi lần cuối", "Files here last changed")}</th><td>${esc(m.syncedAt)} (${timeAgo(m.syncedAt)})</td></tr>
       <tr><th>${tr("Số lượng", "Counts")}</th><td>${tr(`${n0(m.counts.monsters ?? 0)} quái · ${n0(m.counts.skills ?? 0)} skill · ${n0(m.counts.weapons ?? 0)} vũ khí · ${n0(m.counts.scrolls ?? 0)} sớ · ${n0(m.counts.patches ?? 0)} bản so sánh patch`, `${n0(m.counts.monsters ?? 0)} monsters · ${n0(m.counts.skills ?? 0)} skills · ${n0(m.counts.weapons ?? 0)} weapons · ${n0(m.counts.scrolls ?? 0)} scrolls · ${n0(m.counts.patches ?? 0)} patch diffs`)}</td></tr>
     </table>
 
@@ -21,7 +21,7 @@ export function renderSources(root: HTMLElement, data: GameData): void {
         <li><b>${tr("Chỉ số quái, skill, vũ khí, sớ, so sánh patch", "Monster, skill, weapon and scroll stats, patch diffs")}:</b> Data from <a href="https://osmsdataexplorer.com" target="_blank" rel="noopener">OSMS Data Explorer</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. ${tr("Dữ liệu được trích từ file game (WZ) bởi OSMS; trang này chỉ tải bản công khai của họ. <b>Đã chỉnh sửa:</b> lọc bớt trường, đổi định dạng cho máy tính damage, sao chép icon về trang.", "OSMS extracts the data from the game files (WZ); this page only downloads their public copy. <b>Changes made:</b> fewer fields, reshaped for the calculator, icons copied onto this site.")}</li>
         <li><b>${tr("Công thức damage", "Damage formulas")}:</b> MeowDB / NiaDB, <a href="https://meowdb.com/msclassic/formulas/damage" target="_blank" rel="noopener">Damage formulas</a> ${tr("và", "and")} <a href="https://meowdb.com/msclassic/patch-notes/2026-12-09" target="_blank" rel="noopener">${tr("phân tích patch 9/12", "the Dec 9 patch analysis")}</a>. ${tr("Công thức được viết lại trong code, không sao chép trang.", "The formulas are rewritten in code, not copied.")}</li>
         <li><b>${tr("Hệ số nỏ 2.7", "Crossbow multiplier 2.7")}:</b> ${tr("đã đối chiếu với dải ATTACK trong game (637–815 sau patch, 585–747 trước patch).", "checked against the in-game ATTACK range (637–815 after the patch, 585–747 before).")}</li>
-        <li><b>${tr("Giá chợ (tự động)", "Market prices (automatic)")}:</b> ${tr(`median giá bán gần đây từ <a href="https://maplestory-classic.com/market" target="_blank" rel="noopener">maplestory-classic.com</a>, lấy từ file công khai market.json mỗi ngày một lần (lịch chạy GitHub, khoảng 20:17 giờ Việt Nam). Chỉ giữ các dòng sớ. Trang đó không nói họ thu thập giá thế nào.`, `median of recent sales from <a href="https://maplestory-classic.com/market" target="_blank" rel="noopener">maplestory-classic.com</a>, read from its public market.json once a day (GitHub schedule, around 13:17 UTC). Only scroll rows are kept. That site does not say how it collects prices.`)}</li>
+        <li><b>${tr("Giá chợ (tự động)", "Market prices (automatic)")}:</b> ${tr(`median giá bán gần đây từ <a href="https://maplestory-classic.com/market" target="_blank" rel="noopener">maplestory-classic.com</a>, lấy từ file công khai market.json hai lần mỗi ngày (lịch chạy GitHub, khoảng 8:17 và 20:17 giờ Việt Nam). Chỉ giữ các dòng sớ. Trang đó không nói họ thu thập giá thế nào.`, `median of recent sales from <a href="https://maplestory-classic.com/market" target="_blank" rel="noopener">maplestory-classic.com</a>, read from its public market.json twice a day (GitHub schedule, around 01:17 and 13:17 UTC). Only scroll rows are kept. That site does not say how it collects prices.`)}</li>
         <li><b>${tr("Giá nhập tay", "Hand-typed prices")}:</b> ${tr(`meso.watch và NiaDB Market (không có API công khai; NiaDB cần xin phép nếu lấy tự động), giá NPC. Giá nhập tay cũ hơn ${STALE_DAYS} ngày so với giá chợ thì không tính.`, `meso.watch and NiaDB Market (no public API; NiaDB asks for permission before automated access), NPC prices. Hand-typed prices more than ${STALE_DAYS} days older than the market price are not counted.`)}</li>
       </ul>
     </section>
@@ -36,7 +36,7 @@ export function renderSources(root: HTMLElement, data: GameData): void {
       <ul>
         <li><b>verified</b>: ${tr("đã đối chiếu với số trong game. Hiện có: hệ số nỏ, mastery 0.77.", "checked against in-game numbers. So far: crossbow multiplier, mastery 0.77.")}</li>
         <li><b>published</b>: ${tr("MeowDB công bố, chưa có ảnh chụp đối chiếu.", "published by MeowDB, no screenshot check yet.")}</li>
-        <li><b>inferred / model</b>: ${tr("suy luận hoặc mô hình (ví dụ wand/staff 2.0, cách giảm damage khi xuyên). Trang sẽ cảnh báo và hiện cả hai phương án khi các nguồn lệch nhau.", "inferred or modelled (e.g. wand/staff 2.0, pierce falloff). The page warns and shows both readings when sources disagree.")}</li>
+        <li><b>inferred / model</b>: ${tr("suy luận hoặc mô hình (ví dụ wand/staff 2.0). Trang sẽ cảnh báo và hiện cả hai phương án khi các nguồn lệch nhau.", "inferred or modelled (e.g. wand/staff 2.0). The page warns and shows both readings when sources disagree.")}</li>
         <li>${tr("Muốn nâng độ tin cậy cho class khác: chụp bảng CHARACTER STAT (dải ATTACK + chỉ số + W.ATK) trước và sau mỗi patch.", "To raise confidence for other classes: screenshot the CHARACTER STAT window (ATTACK range + stats + W.ATK) before and after each patch.")}</li>
       </ul>
     </section>
@@ -46,7 +46,8 @@ export function renderSources(root: HTMLElement, data: GameData): void {
       <ul>
         <li>${tr("Drop rate, shop NPC, thời gian hồi quái: nằm ở server, không có trong file game.", "Drop rates, NPC shops, respawn times: server-side, not in the game files.")}</li>
         <li>${tr("Tỉ lệ đánh trúng quái (accuracy vs avoid) chưa tính vào số lần đánh.", "Hit chance (accuracy vs avoid) is not part of the cast counts yet.")}</li>
-        <li>${tr("Final Attack, Arrow Bomb, Poison Breath chưa đủ dữ liệu.", "Final Attack, Arrow Bomb and Poison Breath lack data.")}</li>
+        <li>${tr("Tỉ lệ 60% chém / 40% đâm và +20 Attack Power của Claw Mastery: theo NiaDB và file game, chưa có ảnh trong game để đối chiếu.", "The 60% swing / 40% stab odds and Claw Mastery's +20 Attack Power: from NiaDB and the game files, not yet checked against a screenshot.")}</li>
+        <li>${tr("Steal chém hay đâm: NiaDB ghi là chưa xác nhận, trang tính theo tỉ lệ tự nhiên.", "Whether Steal swings or stabs: unconfirmed on NiaDB; the natural odds are used.")}</li>
       </ul>
     </section>
 

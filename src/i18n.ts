@@ -1,7 +1,8 @@
 // Vietnamese / English. Every UI string is written as tr(vi, en) next to where
 // it is used, so a missing translation is impossible. Engine text arrives as
-// { vi, en } and goes through tx(). The choice is kept in localStorage; a
-// ?lang=vi|en in the URL wins (handy for sharing a link in one language).
+// { vi, en } and goes through tx(). The choice is kept in localStorage. A
+// ?lang=vi|en in the URL picks the language for that visit (handy for sharing a
+// link in one language) and goes away once the reader picks one here.
 
 import type { Text } from "./engine";
 
@@ -14,6 +15,9 @@ function initial(): Lang {
     if (q === "vi" || q === "en") return q;
     const v = localStorage.getItem(KEY);
     if (v === "vi" || v === "en") return v;
+    if (Object.keys(localStorage).some((k) => k.startsWith("mscw-calc."))) return "vi"; // has used the site before there was a choice
+    const vietnamese = navigator.languages.some((l) => l.toLowerCase().startsWith("vi")) || /Ho_Chi_Minh|Saigon/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    return vietnamese ? "vi" : "en";
   } catch { /* no storage or URL */ }
   return "vi";
 }
@@ -25,9 +29,13 @@ export function getLang(): Lang { return lang; }
 export function locale(): string { return lang === "vi" ? "vi-VN" : "en-US"; }
 
 export function setLang(l: Lang): void {
+  try {
+    localStorage.setItem(KEY, l);
+    const url = new URL(location.href);
+    if (url.searchParams.has("lang")) { url.searchParams.delete("lang"); history.replaceState(null, "", url); }
+  } catch { /* ignore */ }
   if (l === lang) return;
   lang = l;
-  try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
   applyDocumentLang();
   listeners.forEach((f) => f());
 }

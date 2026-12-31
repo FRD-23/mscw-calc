@@ -18,7 +18,7 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
     const c = toCharacter(data);
     const mob = toMonster(monster);
     const spec = currentSpec(data);
-    const r = computeAttack(c, mob, rs, { ...spec, simulate: false });
+    const r = computeAttack(c, mob, rs, spec);
     const m = hitModel(c, mob, rs, spec);
     if (r.ok && m) {
       const casts = castsAtConfidence(m, Math.max(1, monster.hp), 0.9);
@@ -47,7 +47,7 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
     <section class="hero card">
       <div class="hero-text">
         <div class="eyebrow">MapleStory Classic World · Global</div>
-        <h2>${tr("Biết trước mấy hit hạ quái, và cần đập sớ gì để nhanh hơn", "Know how many hits a monster takes, and which scrolls make it fewer")}</h2>
+        <h2>${tr("Biết trước đánh mấy lần thì hạ quái, và cần đập sớ gì để nhanh hơn", "Know how many casts a monster takes, and which scrolls make it fewer")}</h2>
         <p>${tr("Nhập chỉ số trong bảng nhân vật, chọn skill và quái: web tính damage mỗi hit, xác suất hạ trong N lần, quy đổi chỉ số, rồi tìm cách đập sớ rẻ nhất theo giá chợ.", "Enter your stat window numbers, pick a skill and a monster: the page works out damage per hit, the chance to kill in N casts and stat conversions, then finds the cheapest scrolls at market prices.")}</p>
         <div class="actions">
           <button type="button" class="btn primary" data-go="calc">${ready ? tr("Mở tab Tính damage", "Open the Damage tab") : tr("Nhập nhân vật", "Enter your character")} →</button>
@@ -67,15 +67,15 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
 
     <div class="features">
       ${card("calc", anySkill ? iconOf(anySkill, 40) : "", tr("Tính damage", "Damage"), tr("Damage mỗi hit, xác suất hạ trong N lần, quy đổi chỉ số, buff và thuốc.", "Damage per hit, chance to kill in N casts, stat conversions, buffs and potions."))}
-      ${card("planner", scroll ? iconOf(scroll, 40) : "", tr("Kế hoạch sớ", "Scroll planner"), tr("Chọn số hit muốn đạt: web tìm sớ rẻ nhất theo giá chợ và ngân sách.", "Pick a hit target: the page finds the cheapest scrolls at market prices within your budget."))}
-      ${card("monsters", mush ? iconOf(mush, 40) : "", tr("Quái", "Monsters"), tr("Lọc theo level, map, nguyên tố; xem số lần hạ và EXP mỗi lần đánh.", "Filter by level, map and element; see casts per kill and EXP per cast."))}
+      ${card("planner", scroll ? iconOf(scroll, 40) : "", tr("Kế hoạch sớ", "Scroll planner"), tr("Chọn số lần dùng muốn đạt: web tìm sớ rẻ nhất theo giá chợ và ngân sách.", "Pick a cast target: the page finds the cheapest scrolls at market prices within your budget."))}
+      ${card("monsters", mush ? iconOf(mush, 40) : "", tr("Quái", "Monsters"), tr("Lọc theo level, map, nguyên tố; xem số lần hạ và EXP mỗi lần dùng.", "Filter by level, map and element; see casts per kill and EXP per cast."))}
       ${card("formulas", weapon ? iconOf(weapon, 40) : "", tr("Công thức", "Formulas"), tr("Công thức damage, hệ số vũ khí, bảng quy đổi theo nghề.", "Damage formulas, weapon multipliers, conversions by job."))}
       ${card("patches", `<span class="ficon" aria-hidden="true">Δ</span>`, "Patch notes", tr("Những gì đổi trong dữ liệu game qua từng bản.", "What changed in the game data, build by build."))}
       ${card("about", `<span class="ficon" aria-hidden="true">i</span>`, tr("Giới thiệu", "About"), tr("Web này là gì, tính thế nào, giới hạn và nguồn dữ liệu.", "What this is, how it computes, its limits and its data."))}
     </div>
 
     <div class="card fresh">
-      <span>${tr("Dữ liệu game", "Game data")}: build <code>${esc(data.meta.clientBuild.slice(0, 8))}</code>, ${esc(timeAgo(data.meta.syncedAt))}</span>
+      <span>${tr("Dữ liệu game", "Game data")}: ${esc(shortDate(data.meta.dataUpdatedAt))}, build <code>${esc(data.meta.clientBuild.slice(0, 8))}</code></span>
       ${mk ? `<span>${tr("Giá chợ", "Market prices")}: ${esc(shortDate(mk.updatedAt))} (${esc(timeAgo(mk.updatedAt))})</span>` : ""}
       ${latestPatch ? `<span>${tr("Patch mới nhất", "Latest patch")}: ${esc(latestPatch.label)}</span>` : ""}
     </div>`;

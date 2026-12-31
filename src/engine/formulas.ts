@@ -15,7 +15,7 @@ export function masteryFactor(masteryLevel: number, rs: Ruleset): number {
 
 /** The weapon table action used for a given attack action. */
 function tableAction(action: Action): "swing" | "stab" | "shoot" | "mixed" {
-  if (action === "closeSwing") return "swing";
+  if (action === "closeSwing" || action === "natural") return "swing";
   if (action === "closeStab") return "stab";
   return action;
 }
@@ -32,6 +32,16 @@ export function weaponMultipliers(rs: Ruleset, weapon: WeaponType, action: Actio
 export function hasAction(rs: Ruleset, weapon: WeaponType, action: Action): boolean {
   const list = rs.weapons[weapon].mult[tableAction(action)];
   return !!list && list.length > 0;
+}
+
+/** The single actions behind an action, with their odds: "natural" is a swing or a stab. */
+export function actionOdds(rs: Ruleset, weapon: WeaponType, action: Action): Array<{ action: Action; p: number }> {
+  if (action !== "natural") return [{ action, p: 1 }];
+  const { swing, stab } = rs.weapons[weapon].mult;
+  if (!swing?.length) return [{ action: "stab", p: 1 }];
+  if (!stab?.length || swing[0]!.value === stab[0]!.value) return [{ action: "swing", p: 1 }];
+  const p = rs.constants.swingOdds;
+  return [{ action: "swing", p }, { action: "stab", p: 1 - p }];
 }
 
 function divisors(rs: Ruleset, action: Action): { statDiv: number; apDiv: number } {
@@ -90,17 +100,24 @@ export function magicRange(char: CharacterInput, rs: Ruleset, mad: number, spell
   return { min, max, avg: (min + max) / 2, terms: { S, M, magicTotal, INT } };
 }
 
-/** The ATTACK range in the character window: basic attack, floored, nothing from the monster. */
-export function displayAttackRange(char: CharacterInput, rs: Ruleset, action?: Action): { min: number; max: number } {
-  const act = action ?? defaultDisplayAction(char.weapon);
-  const r = physicalRange(char, rs, { action: act, skillPct: 100 });
-  return { min: Math.floor(r.min), max: Math.floor(r.max) };
+/** The basic attack of a weapon: ranged weapons shoot, the others swing or stab. */
+export function basicAction(weapon: WeaponType): Action {
+  return weapon === "bow" || weapon === "crossbow" || weapon === "claw" ? "shoot" : "natural";
 }
 
-export function defaultDisplayAction(weapon: WeaponType): Action {
-  if (weapon === "bow" || weapon === "crossbow" || weapon === "claw") return "shoot";
-  if (weapon === "barehand") return "stab";
-  return "swing";
+function windowRange(char: CharacterInput, rs: Ruleset, action?: Action): { min: number; max: number } {
+  const ranges = actionOdds(rs, char.weapon, action ?? basicAction(char.weapon)).map((o) => physicalRange(char, rs, { action: o.action }));
+  return { min: Math.min(...ranges.map((r) => r.min)), max: Math.max(...ranges.map((r) => r.max)) };
+}
+
+/**
+ * The ATTACK range in the character window: basic attack, floored, nothing from
+ * the monster. NiaDB: weapons with two basic attacks show the lowest MIN to the
+ * highest MAX of the two.
+ */
+export function displayAttackRange(char: CharacterInput, rs: Ruleset, action?: Action): { min: number; max: number } {
+  const r = windowRange(char, rs, action);
+  return { min: wholeDamage(r.min), max: wholeDamage(r.max) };
 }
 
 /**
@@ -111,7 +128,7 @@ export function inferWatkFromDisplay(
   char: Omit<CharacterInput, "totalWatk">, rs: Ruleset, observed: { min: number; max: number }, action?: Action,
 ): number[] {
   const out: number[] = [];
-  const per = physicalRange({ ...char, totalWatk: 1 }, rs, { action: action ?? defaultDisplayAction(char.weapon) });
+  const per = windowRange({ ...char, totalWatk: 1 }, rs, action);
   if (per.max <= 0) return out;
   const guess = Math.round(observed.max / per.max);
   for (let w = Math.max(1, guess - 3); w <= guess + 3; w++) {
@@ -157,7 +174,12 @@ export function expectedCritMultiplier(critRatePct: number, critDamagePct: numbe
   return 1 + c * (critHitMultiplier(critDamagePct) - 1);
 }
 
+/** Cut the decimals, but not a whole number that floating point left a hair short. */
+export function wholeDamage(value: number): number {
+  return Math.floor(value + 1e-7);
+}
+
 export function finalClamp(value: number, rs: Ruleset): number {
   const { min, max } = rs.constants.cap;
-  return Math.trunc(Math.max(min, Math.min(max, value)));
+  return wholeDamage(Math.max(min, Math.min(max, value)));
 }

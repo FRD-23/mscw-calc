@@ -15,14 +15,14 @@ export function renderAbout(root: HTMLElement, data: GameData, goSources: () => 
       <ul>
         <li>${tr("Tính damage mỗi hit và <b>xác suất hạ quái trong N lần</b>, tính chính xác từ phân bố damage chứ không lấy trung bình.", "Works out damage per hit and the <b>chance to kill in N casts</b>, exactly from the damage distribution rather than an average.")}</li>
         <li>${tr("Đổi chỉ số ra W.ATK để biết nên nâng gì; tính cả buff party, thuốc và mũi tên/phi tiêu.", "Converts stats into W.ATK so you know what to raise; party buffs, potions and arrows/stars included.")}</li>
-        <li>${tr("Kế hoạch sớ: tìm cách đập sớ rẻ nhất để đạt số hit bạn muốn, theo giá chợ cập nhật mỗi ngày.", "Scroll planner: the cheapest way to reach the hit count you want, at market prices updated daily.")}</li>
+        <li>${tr("Kế hoạch sớ: với số slot và meso của bạn, ép sớ gì để đánh nhanh lên nhiều nhất, theo giá chợ cập nhật mỗi ngày.", "Scroll planner: what to scroll with your slots and meso to speed up the most, at market prices updated daily.")}</li>
         <li>${tr("Bảng quái, công thức, và thay đổi dữ liệu game qua từng bản.", "Monster table, formulas, and game-data changes build by build.")}</li>
       </ul>
     </section>
 
     <section>
       <h3>${tr("Tính thế nào", "How it computes")}</h3>
-      <p>${tr("Công thức damage theo MeowDB/NiaDB (Classic World), viết lại trong code và kiểm bằng dải ATTACK trong game. Chỉ số quái, skill, đồ lấy từ dữ liệu client qua OSMS Data Explorer, tự đồng bộ mỗi ngày. Mọi con số đều do code tính; không có số nào đoán tay.", "Damage formulas follow MeowDB/NiaDB (Classic World), rewritten in code and checked against the in-game ATTACK range. Monster, skill and item stats come from the client data via OSMS Data Explorer, synced daily. Every number is computed by code; none is guessed.")}</p>
+      <p>${tr("Công thức damage theo MeowDB/NiaDB (Classic World), viết lại trong code. Mới đối chiếu được với game cho nỏ (dải ATTACK trong bảng nhân vật); các vũ khí khác theo số của NiaDB. Chỉ số quái, skill, đồ lấy từ dữ liệu client qua OSMS Data Explorer, tự đồng bộ mỗi ngày. Giá sớ lấy tự động từ chợ, cộng vài giá nhập tay có ghi ngày.", "Damage formulas follow MeowDB/NiaDB (Classic World), rewritten in code. So far only the crossbow has been checked in game (the ATTACK range in the stat window); other weapons use NiaDB's numbers. Monster, skill and item stats come from the client data via OSMS Data Explorer, synced daily. Scroll prices come from the market automatically, plus a few hand-typed ones with their dates.")}</p>
     </section>
 
     <section>
@@ -31,7 +31,7 @@ export function renderAbout(root: HTMLElement, data: GameData, goSources: () => 
         <li>${tr("Chưa tính tỉ lệ đánh trượt (accuracy với avoid của quái).", "Miss chance (accuracy vs avoid) is not modelled yet.")}</li>
         <li>${tr("Kế hoạch sớ bỏ qua sớ Chaos (nổ đồ).", "The planner leaves out Chaos scrolls (they can destroy the item).")}</li>
         <li>${tr("Giá chợ là median giá bán gần đây của trang khác; giá thật lúc bạn mua có thể khác.", "Market prices are another site's median of recent sales; what you pay can differ.")}</li>
-        <li>${tr("Một vài skill (Final Attack, Arrow Bomb, Poison Breath) chưa đủ dữ liệu.", "A few skills (Final Attack, Arrow Bomb, Poison Breath) lack data.")}</li>
+        <li>${tr("Chảy máu, bỏng, độc và skill giảm phòng thủ quái chưa cộng vào số; tab Tính damage ghi rõ khi nhân vật của bạn có các hiệu ứng này.", "Bleeds, burns, poison and defense debuffs are not in the numbers; the Damage tab says so when your character has them.")}</li>
       </ul>
     </section>
 

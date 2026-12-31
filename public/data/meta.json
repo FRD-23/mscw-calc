@@ -1,7 +1,7 @@
 {
  "clientBuild": "fc4e96e4b9c33ffa29f31f0ef4214fc7748bf162",
  "dataUpdatedAt": "2026-12-17T17:41:38Z",
- "syncedAt": "2026-12-31T12:59:59.853Z",
+ "syncedAt": "2026-12-31T18:17:44.876Z",
  "source": "OSMS Data Explorer",
  "sourceUrl": "https://osmsdataexplorer.com",
  "credit": "Data from OSMS Data Explorer (https://osmsdataexplorer.com), CC BY 4.0",
@@ -11,7 +11,7 @@
   "skills": 93,
   "weapons": 231,
   "scrolls": 127,
-  "icons": 566,
+  "icons": 568,
   "patches": 17
  }
 }

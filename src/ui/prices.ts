@@ -41,6 +41,12 @@ export function onPricesChange(fn: () => void): void { listeners.push(fn); }
 export function getMarket(): MarketFile | null { return market; }
 export function marketItem(id: number): MarketItem | undefined { return market?.items[String(id)]; }
 
+globalThis.addEventListener?.("storage", (e) => { // edited in another browser tab
+  if ((e as StorageEvent).key !== KEY) return;
+  prices = load();
+  listeners.forEach((f) => f());
+});
+
 /** Called once data/market.json has loaded (or failed: null). */
 export function setMarket(m: MarketFile | null): void {
   market = m && typeof m.updatedAt === "string" && m.items ? m : null;

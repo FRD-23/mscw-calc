@@ -1,7 +1,7 @@
 {
   "clientBuild": "fc4e96e4b9c33ffa29f31f0ef4214fc7748bf162",
   "dataUpdatedAt": "2026-12-17T17:41:38Z",
-  "lastChange": "2026-12-31T12:59:59.853Z",
+  "lastChange": "2026-12-31T18:17:44.876Z",
   "files": {
     "monsters.json": {
       "sha256": "d828fc2f5d5378924f0dfddee88334c2213f7cdbd80e0d033a26ef06140cbe53",
@@ -179,6 +179,7 @@
     "skill/2001003": "https://osmsdataexplorer.com/data/current/images/skills/2001003.png",
     "skill/2101000": "https://osmsdataexplorer.com/data/current/images/skills/2101000.png",
     "skill/2101003": "https://osmsdataexplorer.com/data/current/images/skills/2101003.png",
+    "skill/2101004": "https://osmsdataexplorer.com/data/current/images/skills/2101004.png",
     "skill/2201000": "https://osmsdataexplorer.com/data/current/images/skills/2201000.png",
     "skill/2201003": "https://osmsdataexplorer.com/data/current/images/skills/2201003.png",
     "skill/2201004": "https://osmsdataexplorer.com/data/current/images/skills/2201004.png",
@@ -189,6 +190,7 @@
     "skill/3001003": "https://osmsdataexplorer.com/data/current/images/skills/3001003.png",
     "skill/3100000": "https://osmsdataexplorer.com/data/current/images/skills/3100000.png",
     "skill/3101000": "https://osmsdataexplorer.com/data/current/images/skills/3101000.png",
+    "skill/3101004": "https://osmsdataexplorer.com/data/current/images/skills/3101004.png",
     "skill/3200000": "https://osmsdataexplorer.com/data/current/images/skills/3200000.png",
     "skill/3201000": "https://osmsdataexplorer.com/data/current/images/skills/3201000.png",
     "skill/3201004": "https://osmsdataexplorer.com/data/current/images/skills/3201004.png",

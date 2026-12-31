@@ -39,8 +39,17 @@ export async function bootDone(): Promise<void> {
   setTimeout(() => boot.remove(), 350);
 }
 
-export function bootFailed(message: string): void {
+/** The data did not arrive: say so in plain words and offer another try. */
+export function bootFailed(): void {
   const label = el("boot-label");
-  if (label) label.textContent = message;
-  el("boot")?.classList.add("failed");
+  if (label) label.textContent = tr("Không tải được dữ liệu. Kiểm tra mạng rồi thử lại.", "The data did not load. Check your connection and try again.");
+  el("boot-pct")?.remove();
+  const box = el("boot");
+  box?.classList.add("failed");
+  const again = document.createElement("button");
+  again.type = "button";
+  again.className = "btn primary";
+  again.textContent = tr("Thử lại", "Try again");
+  again.addEventListener("click", () => location.reload());
+  box?.querySelector(".boot-inner")?.append(again);
 }
