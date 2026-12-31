@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without type declarations
 import { buildMonsters, buildSkills, buildWeapons, sanitizePatch } from "../scripts/sync-osms.mjs";
 
-const raw = (f: string) => JSON.parse(readFileSync(new URL(`../data/osms-raw/${f}`, import.meta.url), "utf8"));
+// Fixed records: a balance patch must not turn these tests red (tests/data checks the live files).
+const raw = JSON.parse(readFileSync(new URL("./fixtures/osms.json", import.meta.url), "utf8"));
 
-describe("sync transforms on the real OSMS snapshot", () => {
-  const monsters = buildMonsters(raw("monsters.json"), raw("maps.json"));
-  const skills = buildSkills(raw("skills.json"));
-  const { weapons, unknownTypes } = buildWeapons(raw("items.json"));
+describe("sync transforms on real OSMS records", () => {
+  const monsters = buildMonsters(raw.monsters, raw.maps);
+  const skills = buildSkills(raw.skills);
+  const { weapons, unknownTypes } = buildWeapons(raw.items);
 
   it("Myewood keeps its client stats", () => {
     const m = monsters.find((x: { id: number }) => x.id === 61);
@@ -16,12 +17,16 @@ describe("sync transforms on the real OSMS snapshot", () => {
     expect(m.elements).toEqual({ Fire: "Weak", Lightning: "Strong" });
   });
 
-  it("every monster has a name and non-negative stats", () => {
-    for (const m of monsters) {
-      expect(m.name.length).toBeGreaterThan(0);
-      expect(m.hp).toBeGreaterThanOrEqual(0);
-      expect(m.wdef).toBeGreaterThanOrEqual(0);
+  it("Arrow Bomb and Poison Breath get their damage from the level text", () => {
+    for (const id of [3101004, 2101004]) {
+      const s = skills.find((x: { id: number }) => x.id === id);
+      expect((s.levels.at(-1).damage ?? 0) + (s.levels.at(-1).mad ?? 0)).toBeGreaterThan(50);
     }
+  });
+
+  it("maps are named by street and place; bosses keep their flag", () => {
+    expect(monsters.find((x: { id: number }) => x.id === 62).maps[0]).toMatch(/.+: .+/);
+    expect(monsters.find((x: { id: number }) => x.id === 700001).isBoss).toBe(true);
   });
 
   it("Crossbow Mastery lv20 maps to mastery level 10 (matches M = 0.77)", () => {
@@ -41,7 +46,7 @@ describe("sync transforms on the real OSMS snapshot", () => {
     expect(s.levels.at(-1)).toMatchObject({ mad: 180, mastery: 10 });
   });
 
-  it("all weapon types are known and Rower has 72 W.ATK", () => {
+  it("Rower is a crossbow with 72 W.ATK", () => {
     expect(unknownTypes).toEqual([]);
     expect(weapons.find((w: { name: string }) => w.name === "Rower")).toMatchObject({ type: "crossbow", watk: 72, reqLevel: 50 });
   });

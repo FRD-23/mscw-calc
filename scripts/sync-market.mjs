@@ -5,8 +5,9 @@
 // it is credited with a link. The site shows both, see src/ui/sources.ts.
 //
 // Output: public/data/market.json, scrolls only, keyed by our scroll id.
-// If the download or the format check fails, the previous file is kept and the
-// run still succeeds, so a hiccup on their side never blocks a deploy.
+// If the download or a check fails, the previous file is kept. The script then
+// ends with an error only when someone should look: the file arrived but does
+// not look right, or the prices in use are more than three days old.
 //
 // Usage: node scripts/sync-market.mjs            (download)
 //        MARKET_FILE=/path/market.json node ...   (use a local copy)
@@ -14,6 +15,7 @@
 import { readFile, writeFile, appendFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { acceptAnything, priceProblems } from "./check-data.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "data", "market.json");
@@ -21,8 +23,9 @@ const SCROLLS = path.join(ROOT, "public", "data", "scrolls.json");
 const REPORT = path.join(ROOT, "data", "sync-report.md");
 export const SOURCE_URL = "https://maplestory-classic.com/market.json";
 export const PAGE_URL = "https://maplestory-classic.com/market";
-const USER_AGENT = "mscw-calc-sync/0.1 (personal, non-commercial; daily; credits maplestory-classic.com)";
+const USER_AGENT = "mscw-calc-sync/0.1 (personal, non-commercial; twice a day; credits maplestory-classic.com)";
 const MIN_MATCHED = 30; // fewer matches than this means the format or the names changed
+const MAX_AGE_DAYS = 3;
 
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
 
@@ -93,24 +96,33 @@ async function report(line) {
   try { await appendFile(REPORT, `\n${line}\n`); } catch { /* no report file */ }
 }
 
+const tooOld = (file) => !file || Date.now() - Date.parse(file.updatedAt) > MAX_AGE_DAYS * 86400000;
+
 async function main() {
   let prev = null;
   try { prev = JSON.parse(await readFile(OUT, "utf8")); } catch { /* first run */ }
+  let arrived = false;
   try {
     const scrolls = JSON.parse(await readFile(SCROLLS, "utf8"));
-    const out = extractScrollPrices(await download(), scrolls);
+    const raw = await download();
+    arrived = true;
+    const out = extractScrollPrices(raw, scrolls);
     const n = Object.keys(out.items).length;
     if (n < MIN_MATCHED) throw new Error(`only ${n} scrolls matched by name`);
     if (prev && prev.updatedAt === out.updatedAt) {
       await report(`- Market prices: unchanged (maplestory-classic.com ${out.updatedAt}).`);
+      if (tooOld(prev)) process.exitCode = 1;
       return;
     }
+    const problems = priceProblems(out, prev);
+    if (problems.length && !acceptAnything()) throw new Error(`the new prices do not look right: ${problems.join("; ")}`);
     const tmp = `${OUT}.tmp`;
     await writeFile(tmp, JSON.stringify({ ...out, fetchedAt: new Date().toISOString() }));
     await rename(tmp, OUT);
     await report(`- Market prices: ${n} scrolls from maplestory-classic.com (${out.updatedAt}); ${out.unmatched} non-damage scrolls skipped.`);
   } catch (e) {
     await report(`- ⚠️ Market prices not updated (${e.message}). Kept ${prev ? `the copy from ${prev.updatedAt}` : "no copy"}.`);
+    if (arrived || tooOld(prev)) process.exitCode = 1;
   }
 }
 

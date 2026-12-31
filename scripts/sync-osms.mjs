@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile, cp } from "node:fs/promises";
+import { acceptAnything, dataProblems } from "./check-data.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -427,6 +428,12 @@ async function main() {
   if (unknownTypes.length) warn(`Unknown weapon types skipped: ${unknownTypes.join(", ")} (add them to the engine).`);
   if (monsters.some((m) => m.level <= 0 || m.hp <= 0)) warn("Some monsters have level 0 or HP 0 (probably unused entries).");
   if (!skills.some((s) => s.attack)) throw new Error("No attack skills found after transform.");
+
+  const prevData = {};
+  for (const f of ["monsters", "skills", "weapons", "scrolls"]) prevData[f] = await readJson(path.join(OUT_DIR, `${f}.json`), null);
+  const problems = dataProblems({ monsters, skills, weapons, scrolls, buffs: buffItems, ammo }, Object.values(prevData).every(Boolean) ? prevData : null);
+  if (problems.length && !acceptAnything()) throw new Error(`The new data does not look right:\n- ${problems.join("\n- ")}`);
+  if (problems.length) warn(`Accepted by hand: ${problems.join("; ")}`);
 
   const TMP = `${OUT_DIR}.tmp`;
   await rm(TMP, { recursive: true, force: true });

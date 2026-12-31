@@ -3,7 +3,7 @@
     "id": "xbow-lv61-post-patch",
     "ruleset": "v3.0.0",
     "source": "screenshot",
-    "evidence": "In-game character window, 2026-12-13 (AKR23, lv61 Crossbowman)",
+    "evidence": "In-game character window, 2026-12-13 (lv61 Crossbowman)",
     "input": { "level": 61, "stats": { "STR": 40, "DEX": 312, "INT": 4, "LUK": 4 }, "totalWatk": 83, "weapon": "crossbow", "masteryLevel": 10 },
     "expected": { "min": 637, "max": 815 }
   },
@@ -11,7 +11,7 @@
     "id": "xbow-lv60-pre-patch",
     "ruleset": "v2.1.0",
     "source": "screenshot",
-    "evidence": "In-game character window, 2026-12-08 (AKR23, lv60 Crossbowman)",
+    "evidence": "In-game character window, 2026-12-08 (lv60 Crossbowman)",
     "input": { "level": 60, "stats": { "STR": 40, "DEX": 304, "INT": 4, "LUK": 4 }, "totalWatk": 83, "weapon": "crossbow", "masteryLevel": 10 },
     "expected": { "min": 585, "max": 747 }
   },

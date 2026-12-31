@@ -1,55 +1,75 @@
 name: Sync data & deploy
 
-# Runs every day at 13:17 UTC (20:17 Vietnam time, about an hour after
-# maplestory-classic.com refreshes its market file), on the "Run workflow" button,
-# and on every push to main. A scheduled/manual run syncs OSMS data and market
-# prices first. If the OSMS sync, tests or build fail, nothing is deployed and the
-# live site keeps the last good version; a failed price download only keeps the
-# previous prices.
+# Runs twice a day, at 01:17 and 13:17 UTC (08:17 and 20:17 in Vietnam; the later
+# one is about an hour after maplestory-classic.com refreshes its market file),
+# on the "Run workflow" button, and on every push to main.
+#
+# A scheduled or manual run first updates the game data (OSMS) and the market
+# prices. The two are independent: if one cannot be downloaded or does not look
+# right, its previous files stay and the rest goes on. GitHub Pages and Cloudflare
+# Pages are independent too. The run then ends red in "Report", so GitHub sends
+# an e-mail, while the site keeps working with what it had.
 on:
   schedule:
-    - cron: "17 13 * * *"
+    - cron: "17 1,13 * * *"
   workflow_dispatch:
+    inputs:
+      accept_big_changes:
+        description: "Accept data or prices that changed more than usual (look at the failed run first)"
+        type: boolean
+        default: false
   push:
     branches: [main]
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: sync-deploy
   cancel-in-progress: false
 
+# Actions are pinned to a commit, so a moved tag cannot change what runs here.
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write # commit the synced data
+    outputs:
+      osms: ${{ steps.osms.outcome }}
+      market: ${{ steps.market.outcome }}
     env:
-      # Optional Cloudflare Pages copy (mscw-calc.pages.dev). Add these two repo
-      # secrets to turn it on; without them the step is skipped.
-      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ACCEPT_BIG_CHANGES: ${{ inputs.accept_big_changes && '1' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # npm packages and scripts never see a token that can push
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
 
-      - name: Sync OSMS data (only changed files)
+      - name: Sync game data (OSMS, only changed files), then check it
+        id: osms
         if: github.event_name != 'push'
-        run: node scripts/sync-osms.mjs
+        continue-on-error: true
+        run: |
+          node scripts/sync-osms.mjs && npm run test:data && exit 0
+          echo "::error::The game data was not updated. The site keeps the previous files."
+          git checkout -- data public/data
+          git clean -fdq data public/data
+          exit 1
 
       - name: Sync market prices (maplestory-classic.com, one request)
+        id: market
         if: github.event_name != 'push'
+        continue-on-error: true
         run: node scripts/sync-market.mjs
 
-      - name: Tests (golden + properties + data checks)
+      - name: Tests
         run: npm test
 
       - name: Build
@@ -57,6 +77,8 @@ jobs:
 
       - name: Commit synced data (+ keepalive)
         if: github.event_name != 'push'
+        env:
+          PUSH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -66,35 +88,74 @@ jobs:
             echo "No data changes."
           else
             git commit -m "data: sync OSMS + market prices $(date -u +%F)"
-            git pull --rebase origin main
-            git push origin HEAD:main
+            remote="https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git pull --rebase "$remote" main
+            git push "$remote" HEAD:main
           fi
 
       - name: Job summary
         if: always()
         run: cat data/sync-report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
 
-      - name: Deploy to Cloudflare Pages (only if the secrets are set)
-        if: env.CF_TOKEN != '' && env.CF_ACCOUNT != ''
-        uses: cloudflare/wrangler-action@v3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=mscw-calc --branch=main --commit-dirty=true
+          name: site
+          path: dist
+          retention-days: 1
 
-  deploy:
+  github-pages:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Optional copy at mscw-calc.pages.dev. Needs the repo secrets CLOUDFLARE_API_TOKEN
+  # and CLOUDFLARE_ACCOUNT_ID; without them the job does nothing. The token is only
+  # visible to the one step that deploys the finished files.
+  cloudflare-pages:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - id: ready
+        env:
+          HAS_SECRETS: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: echo "go=$HAS_SECRETS" >> "$GITHUB_OUTPUT"
+
+      - if: steps.ready.outputs.go == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: dist
+
+      - if: steps.ready.outputs.go == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=mscw-calc --branch=main --commit-dirty=true
+
+  report:
+    name: Report
+    needs: build
+    if: needs.build.outputs.osms == 'failure' || needs.build.outputs.market == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Game data: ${{ needs.build.outputs.osms }} · market prices: ${{ needs.build.outputs.market }}. The site is up with the previous files; see the build job's summary."
+          exit 1

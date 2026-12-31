@@ -1,7 +1,6 @@
 // The saved build and which attacks it may hold. Made-up skills, so a game patch
-// cannot break these; only the first test walks the real data, looking for crashes.
+// cannot break these.
 
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { attackSkillsFor, JOBS, mainSpell } from "../src/classes";
 import { specialMonsterIds, type Ammo, type GameData, type SkillData } from "../src/data";
@@ -29,14 +28,6 @@ const arrow: Ammo = { id: 1, name: "Arrow", for: "crossbow", watk: 4, reqLevel: 
 const data = { skills, buffItems: [], ammo: [arrow], monsters: [] } as unknown as GameData;
 
 describe("attack skills and weapons", () => {
-  it("no skill in the game data can crash a job's damage tab", () => {
-    const real = JSON.parse(readFileSync(new URL("../public/data/skills.json", import.meta.url), "utf8")) as SkillData[];
-    for (const rs of RULESETS) for (const job of JOBS) for (const weapon of job.weapons) for (const skill of attackSkillsFor(job, real, weapon)) {
-      const spec = { skill, skillLevel: skill.levels.length };
-      expect(computeAttack(char(weapon), TARGET, rs, spec).ok, `${weapon} · ${skill.name}`).toBe(hitModel(char(weapon), TARGET, rs, spec) !== null);
-    }
-  });
-
   it("skills that name a weapon are only offered with it", () => {
     const offered = (jobId: number, weapon: WeaponType) => attackSkillsFor(JOBS.find((j) => j.id === jobId)!, skills, weapon).map((s) => s.name);
     expect(offered(400, "dagger")).toEqual(["Double Stab", "Disorder"]);

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without type declarations
 import { extractScrollPrices } from "../scripts/sync-market.mjs";
@@ -47,15 +46,6 @@ describe("market.json -> scroll prices", () => {
   it("refuses a file without items or date", () => {
     expect(() => extractScrollPrices({ items: [] }, scrolls)).toThrow();
     expect(() => extractScrollPrices(null, scrolls)).toThrow();
-  });
-});
-
-describe("the shipped market snapshot", () => {
-  const snap = JSON.parse(readFileSync(new URL("../public/data/market.json", import.meta.url), "utf8")) as MarketFile;
-  it("has the damage scrolls with positive prices", () => {
-    expect(Object.keys(snap.items).length).toBeGreaterThanOrEqual(30);
-    expect(snap.items["2040801"]!.p).toBeGreaterThan(0);
-    for (const m of Object.values(snap.items)) expect(m.p).toBeGreaterThan(0);
   });
 });
 

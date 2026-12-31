@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buffSkillDefs, buffTotals, skillBuffAt, toggleItem } from "../src/buffs";
 import type { BuffItem, SkillData } from "../src/data";
 
-const skills = JSON.parse(readFileSync(new URL("../public/data/skills.json", import.meta.url), "utf8")) as SkillData[];
-const items = JSON.parse(readFileSync(new URL("../public/data/buffs.json", import.meta.url), "utf8")) as BuffItem[];
+// Fixed records: a balance patch must not turn these tests red (tests/data checks the live files).
+const { skills, items } = JSON.parse(readFileSync(new URL("./fixtures/buffs.json", import.meta.url), "utf8")) as { skills: SkillData[]; items: BuffItem[] };
 const item = (name: string) => items.find((x) => x.name === name)!;
 
 describe("buffs from the client data", () => {

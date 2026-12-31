@@ -1,6 +1,6 @@
 # MSCW Damage Calculator (unofficial)
 
-Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái trong N lần đánh, quy đổi chỉ số, lên kế hoạch đập sớ theo số hit và ngân sách, và xem patch notes của **MapleStory Classic World**. Có tiếng Việt và tiếng Anh (`?lang=en` để mở thẳng bản tiếng Anh). Không liên quan tới Nexon.
+Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái trong N lần đánh, quy đổi chỉ số, lên kế hoạch ép sớ theo số slot và ngân sách, và xem patch notes của **MapleStory Classic World**. Có tiếng Việt và tiếng Anh: lần đầu mở, web chọn theo ngôn ngữ và múi giờ của máy (`?lang=en` để mở thẳng bản tiếng Anh). Web đang chạy ở <https://mscw-calc.pages.dev> và <https://frd-23.github.io/mscw-calc/>. Không liên quan tới Nexon.
 
 - **Dữ liệu quái, skill, vũ khí, so sánh patch:** [OSMS Data Explorer](https://osmsdataexplorer.com), CC BY 4.0 (trích từ file game).
 - **Công thức damage:** [MeowDB / NiaDB](https://meowdb.com/msclassic/formulas/damage), viết lại trong `src/engine/`.
@@ -12,16 +12,18 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 |---|---|
 | `src/engine/` | Engine tính toán, TypeScript thuần (không DOM): công thức, ruleset theo patch, đòn đánh vs quái, so sánh nâng cấp |
 | `src/engine/killchance.ts` | Xác suất hạ quái trong N lần: cộng dồn chính xác phân bố damage từng hit (2 lần roll, crit riêng từng hit) |
-| `src/engine/planner.ts` | Kế hoạch sớ: đổi chỉ số ra W.ATK theo mốc, quy hoạch động theo slot (sớ trượt vẫn mất slot), 3 cách đập, mô phỏng chi phí |
+| `src/engine/planner.ts` | Kế hoạch sớ: tìm cách ép làm tăng tỉ lệ hạ quái trong N lần nhiều nhất cho mỗi meso (quy hoạch động theo slot, sớ trượt vẫn mất slot), rồi kiểm lại bằng công thức đầy đủ |
+| `src/ui/planner-worker.ts` | Chạy phần tìm kế hoạch ở luồng riêng để trang không bị đứng |
 | `src/ui/` | Giao diện: Tính damage, Kế hoạch sớ, Quái, Công thức, Patch notes, Nguồn |
 | `src/ui/paint.ts` | Vẽ lại tab sau mỗi lần sửa số mà không làm mất ô đang gõ hay cú bấm đang dở |
 | `src/i18n.ts` | Tiếng Việt / tiếng Anh: mọi chữ viết dạng `tr(vi, en)` ngay chỗ dùng |
-| `src/prices.json` | Giá sớ mặc định (nhập tay, 2 nguồn). Sửa trên web rồi bấm "Copy JSON giá" để cập nhật file này |
+| `src/prices.json` | Giá sớ mặc định (nhập tay, 2 nguồn). Sửa trên web rồi bấm "Copy JSON giá nhập tay" để cập nhật file này |
 | `scripts/sync-osms.mjs` | Đồng bộ dữ liệu OSMS: chỉ tải file đổi sha256, kiểm tra, rồi mới ghi (fail-closed) |
+| `scripts/check-data.mjs` | Kiểm dữ liệu và giá mới tải về có hợp lý không; thấy lạ thì giữ bản cũ |
 | `public/data/` | Dữ liệu web dùng (do script sync tạo) |
 | `data/` | Trạng thái sync + bản gốc OSMS để lần sau chỉ tải phần thay đổi |
-| `tests/` | Golden test (dải ATTACK trong game), property test, test dữ liệu |
-| `.github/workflows/sync-deploy.yml` | Tự đồng bộ 2 ngày/lần + nút "Run workflow", test, build, deploy GitHub Pages |
+| `tests/` | Golden test (dải ATTACK trong game), property test. `tests/data/` kiểm dữ liệu đang dùng thật (`npm run test:data`) |
+| `.github/workflows/sync-deploy.yml` | Tự đồng bộ 2 lần mỗi ngày + nút "Run workflow", test, build, đưa lên GitHub Pages và Cloudflare Pages |
 
 ## Đưa lên GitHub Pages (một lần)
 
@@ -30,7 +32,15 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 3. Vào tab **Actions → Sync data & deploy → Run workflow** để chạy lần đầu.
 4. Trang sẽ có ở `https://<tên-github>.github.io/<tên-repo>/`.
 
-Sau đó workflow tự chạy 2 ngày một lần (03:17 giờ Việt Nam). Sau mỗi patch có thể bấm **Run workflow** để cập nhật ngay. Nếu sync, test hoặc build lỗi thì không deploy, trang giữ bản cũ.
+Sau đó workflow tự chạy hai lần mỗi ngày (8:17 và 20:17 giờ Việt Nam). Sau mỗi patch có thể bấm **Run workflow** để cập nhật ngay.
+
+Khi có trục trặc:
+
+- Dữ liệu game và giá chợ độc lập với nhau: một bên lỗi hoặc trông không hợp lý thì bên đó giữ bản cũ, phần còn lại vẫn cập nhật. Bước **Report** báo đỏ và GitHub gửi email.
+- Patch lớn thật sự làm dữ liệu đổi nhiều hơn bình thường thì xem lượt chạy lỗi, rồi bấm **Run workflow** và chọn "Accept data or prices that changed more than usual".
+- Test hoặc build lỗi thì không đưa lên, trang giữ bản cũ.
+
+Bản Cloudflare Pages (`mscw-calc.pages.dev`) cần hai secret của repo: `CLOUDFLARE_API_TOKEN` và `CLOUDFLARE_ACCOUNT_ID`. Không có thì bước đó tự bỏ qua.
 
 ## Chạy trên máy
 
@@ -48,7 +58,7 @@ Nexon thường không công bố hệ số (ví dụ patch 9/12 chỉ ghi "nỏ
 1. Trước và sau patch, chụp bảng CHARACTER STAT (dải ATTACK, chỉ số, tổng W.ATK).
 2. Thêm ruleset mới trong `src/engine/rulesets.ts` (không sửa ruleset cũ).
 3. Thêm golden test vào `tests/golden/attack-range.json` với ảnh chụp mới.
-4. `npm test` phải xanh. Tab Tính damage có ô "So với dải ATTACK trong game" để kiểm tra nhanh.
+4. `npm test` phải xanh. Tab Tính damage có phần "Đối chiếu dải ATTACK trong game" để kiểm tra nhanh.
 
 ## Độ tin cậy
 
@@ -59,4 +69,4 @@ Nexon thường không công bố hệ số (ví dụ patch 9/12 chỉ ghi "nỏ
 
 ## Giá chợ tự động
 
-`scripts/sync-market.mjs` tải file công khai `https://maplestory-classic.com/market.json` mỗi ngày một lần (GitHub Actions, 13:17 UTC), giữ các dòng sớ, ghép theo tên sang ID sớ và ghi `public/data/market.json`. Tải lỗi thì giữ bản cũ. Trên web, giá chợ là cột "Giá chợ (tự động)"; giá nhập tay trong `src/prices.json` cũ hơn 7 ngày so với giá chợ thì không tính vào trung bình. Chạy tay: `npm run sync:market` (hoặc `MARKET_FILE=đường/dẫn.json npm run sync:market` với bản tải sẵn).
+`scripts/sync-market.mjs` tải file công khai `https://maplestory-classic.com/market.json` hai lần mỗi ngày (GitHub Actions, 01:17 và 13:17 UTC), giữ các dòng sớ, ghép theo tên sang ID sớ và ghi `public/data/market.json`. Tải lỗi, file sai định dạng hoặc giá nhảy bất thường thì giữ bản cũ. Trên web, giá chợ là cột "Giá chợ (tự động)"; giá nhập tay trong `src/prices.json` cũ hơn 7 ngày so với giá chợ thì không tính vào trung bình. Chạy tay: `npm run sync:market` (hoặc `MARKET_FILE=đường/dẫn.json npm run sync:market` với bản tải sẵn).

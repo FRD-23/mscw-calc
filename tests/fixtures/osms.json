@@ -1,0 +1,1545 @@
+{
+ "note": "A few records of OSMS Data Explorer (CC BY 4.0), December 2026, kept fixed for the tests",
+ "monsters": [
+  {
+   "id": 61,
+   "name": "Myewood",
+   "level": 54,
+   "hp": 3924,
+   "mp": 120,
+   "exp": 160,
+   "is_boss": false,
+   "undead": false,
+   "passive": false,
+   "aggro": false,
+   "invincible": false,
+   "stagger": 600,
+   "stats": {
+    "PADamage": 306,
+    "PDDamage": 20,
+    "MADamage": 306,
+    "MDDamage": 10,
+    "acc": 118,
+    "eva": 29,
+    "speed": -50,
+    "pushed": 825
+   },
+   "elements": {
+    "Fire": "Weak",
+    "Lightning": "Strong"
+   },
+   "spawns": [
+    {
+     "map_id": 10006140
+    },
+    {
+     "map_id": 10006142
+    },
+    {
+     "map_id": 10006150
+    }
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/images/monsters/2b48dee64cbd991c4ab6ceca1327c055.png"
+  },
+  {
+   "id": 62,
+   "name": "Rotten Mushroom",
+   "level": 56,
+   "hp": 3520,
+   "mp": 90,
+   "exp": 183,
+   "is_boss": false,
+   "undead": true,
+   "passive": false,
+   "aggro": false,
+   "invincible": false,
+   "stagger": 600,
+   "stats": {
+    "PADamage": 293,
+    "PDDamage": 20,
+    "MDDamage": 5,
+    "acc": 134,
+    "eva": 34,
+    "speed": -10,
+    "pushed": 325
+   },
+   "elements": {
+    "Poison": "Strong",
+    "Holy": "Weak"
+   },
+   "spawns": [
+    {
+     "map_id": 10006121
+    },
+    {
+     "map_id": 10006160
+    },
+    {
+     "map_id": 10006161
+    },
+    {
+     "map_id": 10006162
+    }
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/images/monsters/5d3e8a9a3fa805965eed71c5f6798cd3.png"
+  },
+  {
+   "id": 700001,
+   "name": "Jr. Balrog",
+   "level": 80,
+   "hp": 325400,
+   "mp": 500,
+   "exp": 2188,
+   "is_boss": true,
+   "undead": false,
+   "passive": false,
+   "aggro": true,
+   "invincible": false,
+   "hp_recovery": 1627,
+   "mp_recovery": 50,
+   "stagger": 600,
+   "stats": {
+    "PADamage": 972,
+    "PDDamage": 15,
+    "MADamage": 1069,
+    "MDDamage": 15,
+    "acc": 163,
+    "eva": 49,
+    "speed": -20,
+    "pushed": 6750
+   },
+   "elements": {
+    "Poison": "Immune",
+    "Holy": "Weak"
+   },
+   "spawns": [
+    {
+     "map_id": 10005105
+    }
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/images/monsters/4e1d4766fe8ff1316dc32b3600bc054c.png"
+  }
+ ],
+ "maps": [
+  {
+   "id": 10005105,
+   "name": "The Cursed Sanctuary",
+   "street_name": "Dungeon"
+  },
+  {
+   "id": 10006121,
+   "name": "Someone Else's Grave",
+   "street_name": "Hidden Street"
+  },
+  {
+   "id": 10006140,
+   "name": "Decayed Tunnel III",
+   "street_name": "Deep Passage"
+  },
+  {
+   "id": 10006142,
+   "name": "Rotting Shaft II",
+   "street_name": "Deep Passage"
+  },
+  {
+   "id": 10006150,
+   "name": "Lingering Regret",
+   "street_name": "Deep Passage"
+  },
+  {
+   "id": 10006160,
+   "name": "Precipice of Darkness",
+   "street_name": "Deep Passage"
+  },
+  {
+   "id": 10006161,
+   "name": "Dilapidated Tomb",
+   "street_name": "Deep Passage"
+  },
+  {
+   "id": 10006162,
+   "name": "Another Sanctuary",
+   "street_name": "Deep Passage"
+  }
+ ],
+ "skills": [
+  {
+   "id": 2101004,
+   "name": "Poison Breath",
+   "job_id": 210,
+   "class_name": "F/P Wizard",
+   "job_tier": "2nd Job",
+   "max_level": 30,
+   "passive": false,
+   "mechanics": "magic_projectile",
+   "description": "[Master Level: 30]\nFires a poison droplet at a single enemy. The droplet explodes on contact, dealing poison-elemental damage to up to 6 nearby enemies and granting a chance to poison them. Deals increased damage to poison-weak enemies, but deals reduced damage to poison-resistant enemies and cannot poison them.",
+   "levels": [
+    {
+     "level": 1,
+     "mpCon": 20,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 2,
+     "mpCon": 20,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 3,
+     "mpCon": 22,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 4,
+     "mpCon": 22,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 5,
+     "mpCon": 22,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 6,
+     "mpCon": 24,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 7,
+     "mpCon": 24,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 8,
+     "mpCon": 24,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 9,
+     "mpCon": 26,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 10,
+     "mpCon": 26,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 11,
+     "mpCon": 26,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 12,
+     "mpCon": 28,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 13,
+     "mpCon": 28,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 14,
+     "mpCon": 28,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 15,
+     "mpCon": 30,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 16,
+     "mpCon": 30,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 17,
+     "mpCon": 30,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 18,
+     "mpCon": 32,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 19,
+     "mpCon": 32,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 20,
+     "mpCon": 32,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 21,
+     "mpCon": 34,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 22,
+     "mpCon": 34,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 23,
+     "mpCon": 34,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 24,
+     "mpCon": 36,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 25,
+     "mpCon": 36,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 26,
+     "mpCon": 36,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 27,
+     "mpCon": 38,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 28,
+     "mpCon": 38,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 29,
+     "mpCon": 38,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    },
+    {
+     "level": 30,
+     "mpCon": 40,
+     "mobCount": 1,
+     "attackCount": 1,
+     "bulletCount": 1
+    }
+   ],
+   "level_descriptions": [
+    "MP -20; Basic Attack 60, Mastery level 1; 45% success rate, deals 10 Basic Attack over 5 sec",
+    "MP -20; Basic Attack 61, Mastery level 1; 46% success rate, deals 11 Basic Attack over 5 sec",
+    "MP -22; Basic Attack 62, Mastery level 1; 47% success rate, deals 12 Basic Attack over 5 sec",
+    "MP -22; Basic Attack 63, Mastery level 1; 48% success rate, deals 13 Basic Attack over 5 sec",
+    "MP -22; Basic Attack 64, Mastery level 1; 49% success rate, deals 14 Basic Attack over 5 sec",
+    "MP -24; Basic Attack 65, Mastery level 2; 50% success rate, deals 15 Basic Attack over 5 sec",
+    "MP -24; Basic Attack 66, Mastery level 2; 51% success rate, deals 16 Basic Attack over 5 sec",
+    "MP -24; Basic Attack 67, Mastery level 2; 52% success rate, deals 17 Basic Attack over 5 sec",
+    "MP -26; Basic Attack 68, Mastery level 3; 53% success rate, deals 18 Basic Attack over 5 sec",
+    "MP -26; Basic Attack 69, Mastery level 3; 54% success rate, deals 19 Basic Attack over 5 sec",
+    "MP -26; Basic Attack 70, Mastery level 3; 55% success rate, deals 20 Basic Attack over 5 sec",
+    "MP -28; Basic Attack 71, Mastery level 4; 56% success rate, deals 21 Basic Attack over 5 sec",
+    "MP -28; Basic Attack 72, Mastery level 4; 57% success rate, deals 22 Basic Attack over 5 sec",
+    "MP -28; Basic Attack 73, Mastery level 4; 58% success rate, deals 23 Basic Attack over 5 sec",
+    "MP -30; Basic Attack 74, Mastery level 5; 59% success rate, deals 24 Basic Attack over 5 sec",
+    "MP -30; Basic Attack 75, Mastery level 5; 60% success rate, deals 25 Basic Attack over 5 sec",
+    "MP -30; Basic Attack 76, Mastery level 5; 61% success rate, deals 26 Basic Attack over 5 sec",
+    "MP -32; Basic Attack 77, Mastery level 6; 62% success rate, deals 27 Basic Attack over 5 sec",
+    "MP -32; Basic Attack 78, Mastery level 6; 63% success rate, deals 28 Basic Attack over 5 sec",
+    "MP -32; Basic Attack 79, Mastery level 6; 64% success rate, deals 29 Basic Attack over 5 sec",
+    "MP -34; Basic Attack 80, Mastery level 7; 65% success rate, deals 30 Basic Attack over 5 sec",
+    "MP -34; Basic Attack 81, Mastery level 7; 66% success rate, deals 31 Basic Attack over 5 sec",
+    "MP -34; Basic Attack 82, Mastery level 7; 67% success rate, deals 32 Basic Attack over 5 sec",
+    "MP -36; Basic Attack 83, Mastery level 8; 68% success rate, deals 33 Basic Attack over 5 sec",
+    "MP -36; Basic Attack 84, Mastery level 8; 69% success rate, deals 34 Basic Attack over 5 sec",
+    "MP -36; Basic Attack 85, Mastery level 8; 70% success rate, deals 35 Basic Attack over 5 sec",
+    "MP -38; Basic Attack 86, Mastery level 9; 71% success rate, deals 36 Basic Attack over 5 sec",
+    "MP -38; Basic Attack 87, Mastery level 9; 72% success rate, deals 37 Basic Attack over 5 sec",
+    "MP -38; Basic Attack 88, Mastery level 9; 73% success rate, deals 38 Basic Attack over 5 sec",
+    "MP -40; Basic Attack 90, Mastery level 10; 75% success rate, deals 40 Basic Attack over 5 sec"
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/skills/2101004.png"
+  },
+  {
+   "id": 2201003,
+   "name": "Cold Beam",
+   "job_id": 220,
+   "class_name": "I/L Wizard",
+   "job_tier": "2nd Job",
+   "max_level": 30,
+   "passive": false,
+   "mechanics": "attack",
+   "description": "[Master Level: 30]\nAttacks a single enemy with a sharp piece of ice, dealing ice-elemental damage. Enemies hit are briefly frozen, slowing their actions. Deals increased damage to ice-weak enemies, but deals reduced damage to ice-resistant enemies and cannot slow them.",
+   "levels": [
+    {
+     "level": 1,
+     "mpCon": 11,
+     "mad": 120,
+     "mastery": 1,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 2,
+     "mpCon": 11,
+     "mad": 122,
+     "mastery": 1,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 3,
+     "mpCon": 12,
+     "mad": 124,
+     "mastery": 1,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 4,
+     "mpCon": 12,
+     "mad": 126,
+     "mastery": 1,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 5,
+     "mpCon": 12,
+     "mad": 128,
+     "mastery": 1,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 6,
+     "mpCon": 13,
+     "mad": 130,
+     "mastery": 2,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 7,
+     "mpCon": 13,
+     "mad": 132,
+     "mastery": 2,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 8,
+     "mpCon": 13,
+     "mad": 134,
+     "mastery": 2,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 9,
+     "mpCon": 14,
+     "mad": 136,
+     "mastery": 3,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 10,
+     "mpCon": 14,
+     "mad": 138,
+     "mastery": 3,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 11,
+     "mpCon": 14,
+     "mad": 140,
+     "mastery": 3,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 12,
+     "mpCon": 15,
+     "mad": 142,
+     "mastery": 4,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 13,
+     "mpCon": 15,
+     "mad": 144,
+     "mastery": 4,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 14,
+     "mpCon": 15,
+     "mad": 146,
+     "mastery": 4,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 15,
+     "mpCon": 16,
+     "mad": 148,
+     "mastery": 5,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 16,
+     "mpCon": 16,
+     "mad": 150,
+     "mastery": 5,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 17,
+     "mpCon": 16,
+     "mad": 152,
+     "mastery": 5,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 18,
+     "mpCon": 17,
+     "mad": 154,
+     "mastery": 6,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 19,
+     "mpCon": 17,
+     "mad": 156,
+     "mastery": 6,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 20,
+     "mpCon": 17,
+     "mad": 158,
+     "mastery": 6,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 21,
+     "mpCon": 18,
+     "mad": 160,
+     "mastery": 7,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 22,
+     "mpCon": 18,
+     "mad": 162,
+     "mastery": 7,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 23,
+     "mpCon": 18,
+     "mad": 164,
+     "mastery": 7,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 24,
+     "mpCon": 19,
+     "mad": 166,
+     "mastery": 8,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 25,
+     "mpCon": 19,
+     "mad": 168,
+     "mastery": 8,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 26,
+     "mpCon": 19,
+     "mad": 170,
+     "mastery": 8,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 27,
+     "mpCon": 20,
+     "mad": 172,
+     "mastery": 9,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 28,
+     "mpCon": 20,
+     "mad": 174,
+     "mastery": 9,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 29,
+     "mpCon": 20,
+     "mad": 176,
+     "mastery": 9,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    },
+    {
+     "level": 30,
+     "mpCon": 22,
+     "mad": 180,
+     "mastery": 10,
+     "time": 3,
+     "mobCount": 1,
+     "attackCount": 1,
+     "speed": 65
+    }
+   ],
+   "level_descriptions": [
+    "MP -11; Basic Attack 120, Mastery level 1; Slowed for 3 sec",
+    "MP -11; Basic Attack 122, Mastery level 1; Slowed for 3 sec",
+    "MP -12; Basic Attack 124, Mastery level 1; Slowed for 3 sec",
+    "MP -12; Basic Attack 126, Mastery level 1; Slowed for 3 sec",
+    "MP -12; Basic Attack 128, Mastery level 1; Slowed for 3 sec",
+    "MP -13; Basic Attack 130, Mastery level 2; Slowed for 3 sec",
+    "MP -13; Basic Attack 132, Mastery level 2; Slowed for 3 sec",
+    "MP -13; Basic Attack 134, Mastery level 2; Slowed for 3 sec",
+    "MP -14; Basic Attack 136, Mastery level 3; Slowed for 3 sec",
+    "MP -14; Basic Attack 138, Mastery level 3; Slowed for 3 sec",
+    "MP -14; Basic Attack 140, Mastery level 3; Slowed for 3 sec",
+    "MP -15; Basic Attack 142, Mastery level 4; Slowed for 3 sec",
+    "MP -15; Basic Attack 144, Mastery level 4; Slowed for 3 sec",
+    "MP -15; Basic Attack 146, Mastery level 4; Slowed for 3 sec",
+    "MP -16; Basic Attack 148, Mastery level 5; Slowed for 3 sec",
+    "MP -16; Basic Attack 150, Mastery level 5; Slowed for 3 sec",
+    "MP -16; Basic Attack 152, Mastery level 5; Slowed for 3 sec",
+    "MP -17; Basic Attack 154, Mastery level 6; Slowed for 3 sec",
+    "MP -17; Basic Attack 156, Mastery level 6; Slowed for 3 sec",
+    "MP -17; Basic Attack 158, Mastery level 6; Slowed for 3 sec",
+    "MP -18; Basic Attack 160, Mastery level 7; Slowed for 3 sec",
+    "MP -18; Basic Attack 162, Mastery level 7; Slowed for 3 sec",
+    "MP -18; Basic Attack 164, Mastery level 7; Slowed for 3 sec",
+    "MP -19; Basic Attack 166, Mastery level 8; Slowed for 3 sec",
+    "MP -19; Basic Attack 168, Mastery level 8; Slowed for 3 sec",
+    "MP -19; Basic Attack 170, Mastery level 8; Slowed for 3 sec",
+    "MP -20; Basic Attack 172, Mastery level 9; Slowed for 3 sec",
+    "MP -20; Basic Attack 174, Mastery level 9; Slowed for 3 sec",
+    "MP -20; Basic Attack 176, Mastery level 9; Slowed for 3 sec",
+    "MP -22; Basic Attack 180, Mastery level 10; Slowed for 3 sec"
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/skills/2201003.png"
+  },
+  {
+   "id": 3101004,
+   "name": "Arrow Bomb",
+   "job_id": 310,
+   "class_name": "Hunter",
+   "job_tier": "2nd Job",
+   "max_level": 30,
+   "passive": false,
+   "mechanics": "weapon_projectile",
+   "description": "[Master Level: 30]\nFires an arrow with a bomb attached to it. If struck cleanly, the bomb explodes on the enemy, stunning some enemies around with a certain trigger rate. Can't attack more than 6 at once, and it only works with a bow equipped.",
+   "levels": [
+    {
+     "level": 1,
+     "mpCon": 14,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 2,
+     "mpCon": 14,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 3,
+     "mpCon": 14,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 4,
+     "mpCon": 15,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 5,
+     "mpCon": 15,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 6,
+     "mpCon": 16,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 7,
+     "mpCon": 16,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 8,
+     "mpCon": 17,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 9,
+     "mpCon": 17,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 10,
+     "mpCon": 18,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 11,
+     "mpCon": 18,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 12,
+     "mpCon": 19,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 13,
+     "mpCon": 19,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 14,
+     "mpCon": 20,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 15,
+     "mpCon": 20,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 16,
+     "mpCon": 21,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 17,
+     "mpCon": 21,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 18,
+     "mpCon": 22,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 19,
+     "mpCon": 22,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 20,
+     "mpCon": 23,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 21,
+     "mpCon": 23,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 22,
+     "mpCon": 24,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 23,
+     "mpCon": 24,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 24,
+     "mpCon": 25,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 25,
+     "mpCon": 25,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 26,
+     "mpCon": 26,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 27,
+     "mpCon": 26,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 28,
+     "mpCon": 27,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 29,
+     "mpCon": 27,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 30,
+     "mpCon": 28,
+     "mobCount": 1,
+     "damage": 0,
+     "bulletCount": 1,
+     "attackCount": 1
+    }
+   ],
+   "level_descriptions": [
+    "MP -14; Stun chance 30% for 2 sec, damage 70%",
+    "MP -14; Stun chance 31% for 2 sec, damage 72%",
+    "MP -14; Stun chance 32% for 2 sec, damage 74%",
+    "MP -15; Stun chance 33% for 2 sec, damage 76%",
+    "MP -15; Stun chance 34% for 2 sec, damage 78%",
+    "MP -16; Stun chance 35% for 2 sec, damage 80%",
+    "MP -16; Stun chance 36% for 2 sec, damage 82%",
+    "MP -17; Stun chance 37% for 2 sec, damage 84%",
+    "MP -17; Stun chance 38% for 2 sec, damage 86%",
+    "MP -18; Stun chance 39% for 2 sec, damage 88%",
+    "MP -18; Stun chance 40% for 2 sec, damage 90%",
+    "MP -19; Stun chance 41% for 2 sec, damage 92%",
+    "MP -19; Stun chance 42% for 2 sec, damage 94%",
+    "MP -20; Stun chance 43% for 2 sec, damage 96%",
+    "MP -20; Stun chance 44% for 2 sec, damage 98%",
+    "MP -21; Stun chance 45% for 2 sec, damage 100%",
+    "MP -21; Stun chance 46% for 2 sec, damage 102%",
+    "MP -22; Stun chance 47% for 2 sec, damage 104%",
+    "MP -22; Stun chance 48% for 2 sec, damage 106%",
+    "MP -23; Stun chance 49% for 2 sec, damage 108%",
+    "MP -23; Stun chance 50% for 2 sec, damage 110%",
+    "MP -24; Stun chance 51% for 2 sec, damage 112%",
+    "MP -24; Stun chance 52% for 2 sec, damage 114%",
+    "MP -25; Stun chance 53% for 2 sec, damage 116%",
+    "MP -25; Stun chance 54% for 2 sec, damage 118%",
+    "MP -26; Stun chance 55% for 2 sec, damage 120%",
+    "MP -26; Stun chance 56% for 2 sec, damage 122%",
+    "MP -27; Stun chance 57% for 2 sec, damage 124%",
+    "MP -27; Stun chance 58% for 2 sec, damage 126%",
+    "MP -28; Stun chance 60% for 2 sec, damage 130%"
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/skills/3101004.png"
+  },
+  {
+   "id": 3200000,
+   "name": "Crossbow Mastery",
+   "job_id": 320,
+   "class_name": "Crossbowman",
+   "job_tier": "2nd Job",
+   "max_level": 20,
+   "passive": true,
+   "mechanics": "passive",
+   "description": "[Master Level: 20]\nIncreases Crossbow Mastery and Critical Damage. It only applies when a crossbow is equipped.",
+   "levels": [
+    {
+     "level": 1,
+     "mastery": 1,
+     "x": 1
+    },
+    {
+     "level": 2,
+     "mastery": 1,
+     "x": 2
+    },
+    {
+     "level": 3,
+     "mastery": 1,
+     "x": 3
+    },
+    {
+     "level": 4,
+     "mastery": 2,
+     "x": 4
+    },
+    {
+     "level": 5,
+     "mastery": 2,
+     "x": 5
+    },
+    {
+     "level": 6,
+     "mastery": 3,
+     "x": 6
+    },
+    {
+     "level": 7,
+     "mastery": 3,
+     "x": 7
+    },
+    {
+     "level": 8,
+     "mastery": 4,
+     "x": 8
+    },
+    {
+     "level": 9,
+     "mastery": 4,
+     "x": 9
+    },
+    {
+     "level": 10,
+     "mastery": 5,
+     "x": 10
+    },
+    {
+     "level": 11,
+     "mastery": 5,
+     "x": 11
+    },
+    {
+     "level": 12,
+     "mastery": 6,
+     "x": 12
+    },
+    {
+     "level": 13,
+     "mastery": 6,
+     "x": 13
+    },
+    {
+     "level": 14,
+     "mastery": 7,
+     "x": 14
+    },
+    {
+     "level": 15,
+     "mastery": 7,
+     "x": 15
+    },
+    {
+     "level": 16,
+     "mastery": 8,
+     "x": 16
+    },
+    {
+     "level": 17,
+     "mastery": 8,
+     "x": 17
+    },
+    {
+     "level": 18,
+     "mastery": 9,
+     "x": 18
+    },
+    {
+     "level": 19,
+     "mastery": 9,
+     "x": 19
+    },
+    {
+     "level": 20,
+     "mastery": 10,
+     "x": 20
+    }
+   ],
+   "level_descriptions": [
+    "Crossbow Mastery level 1, Critical Damage +1%",
+    "Crossbow Mastery level 1, Critical Damage +2%",
+    "Crossbow Mastery level 1, Critical Damage +3%",
+    "Crossbow Mastery level 2, Critical Damage +4%",
+    "Crossbow Mastery level 2, Critical Damage +5%",
+    "Crossbow Mastery level 3, Critical Damage +6%",
+    "Crossbow Mastery level 3, Critical Damage +7%",
+    "Crossbow Mastery level 4, Critical Damage +8%",
+    "Crossbow Mastery level 4, Critical Damage +9%",
+    "Crossbow Mastery level 5, Critical Damage +10%",
+    "Crossbow Mastery level 5, Critical Damage +11%",
+    "Crossbow Mastery level 6, Critical Damage +12%",
+    "Crossbow Mastery level 6, Critical Damage +13%",
+    "Crossbow Mastery level 7, Critical Damage +14%",
+    "Crossbow Mastery level 7, Critical Damage +15%",
+    "Crossbow Mastery level 8, Critical Damage +16%",
+    "Crossbow Mastery level 8, Critical Damage +17%",
+    "Crossbow Mastery level 9, Critical Damage +18%",
+    "Crossbow Mastery level 9, Critical Damage +19%",
+    "Crossbow Mastery level 10, Critical Damage +20%"
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/skills/3200000.png"
+  },
+  {
+   "id": 3201004,
+   "name": "Iron Arrow",
+   "job_id": 320,
+   "class_name": "Crossbowman",
+   "job_tier": "2nd Job",
+   "max_level": 30,
+   "passive": false,
+   "mechanics": "weapon_projectile",
+   "description": "[Master Level: 30]\nAttacks up to 6 monsters at once with a powerful arrow, which penetrates through them. Damage decreases as the arrow flies through each monster.",
+   "levels": [
+    {
+     "level": 1,
+     "mpCon": 14,
+     "damage": 120,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 2,
+     "mpCon": 14,
+     "damage": 122,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 3,
+     "mpCon": 14,
+     "damage": 124,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 4,
+     "mpCon": 15,
+     "damage": 126,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 5,
+     "mpCon": 15,
+     "damage": 128,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 6,
+     "mpCon": 16,
+     "damage": 130,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 7,
+     "mpCon": 16,
+     "damage": 132,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 8,
+     "mpCon": 17,
+     "damage": 134,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 9,
+     "mpCon": 17,
+     "damage": 136,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 10,
+     "mpCon": 18,
+     "damage": 138,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 11,
+     "mpCon": 18,
+     "damage": 140,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 12,
+     "mpCon": 19,
+     "damage": 142,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 13,
+     "mpCon": 19,
+     "damage": 144,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 14,
+     "mpCon": 20,
+     "damage": 146,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 15,
+     "mpCon": 20,
+     "damage": 148,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 16,
+     "mpCon": 21,
+     "damage": 150,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 17,
+     "mpCon": 21,
+     "damage": 152,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 18,
+     "mpCon": 22,
+     "damage": 154,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 19,
+     "mpCon": 22,
+     "damage": 156,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 20,
+     "mpCon": 23,
+     "damage": 158,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 21,
+     "mpCon": 23,
+     "damage": 160,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 22,
+     "mpCon": 24,
+     "damage": 162,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 23,
+     "mpCon": 24,
+     "damage": 164,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 24,
+     "mpCon": 25,
+     "damage": 166,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 25,
+     "mpCon": 25,
+     "damage": 168,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 26,
+     "mpCon": 26,
+     "damage": 170,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 27,
+     "mpCon": 26,
+     "damage": 172,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 28,
+     "mpCon": 27,
+     "damage": 174,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 29,
+     "mpCon": 27,
+     "damage": 176,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    },
+    {
+     "level": 30,
+     "mpCon": 28,
+     "damage": 180,
+     "mobCount": 6,
+     "bulletCount": 1,
+     "attackCount": 1
+    }
+   ],
+   "level_descriptions": [
+    "MP -14; Damage 120%",
+    "MP -14; Damage 122%",
+    "MP -14; Damage 124%",
+    "MP -15; Damage 126%",
+    "MP -15; Damage 128%",
+    "MP -16; Damage 130%",
+    "MP -16; Damage 132%",
+    "MP -17; Damage 134%",
+    "MP -17; Damage 136%",
+    "MP -18; Damage 138%",
+    "MP -18; Damage 140%",
+    "MP -19; Damage 142%",
+    "MP -19; Damage 144%",
+    "MP -20; Damage 146%",
+    "MP -20; Damage 148%",
+    "MP -21; Damage 150%",
+    "MP -21; Damage 152%",
+    "MP -22; Damage 154%",
+    "MP -22; Damage 156%",
+    "MP -23; Damage 158%",
+    "MP -23; Damage 160%",
+    "MP -24; Damage 162%",
+    "MP -24; Damage 164%",
+    "MP -25; Damage 166%",
+    "MP -25; Damage 168%",
+    "MP -26; Damage 170%",
+    "MP -26; Damage 172%",
+    "MP -27; Damage 174%",
+    "MP -27; Damage 176%",
+    "MP -28; Damage 180%"
+   ],
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/skills/3201004.png"
+  }
+ ],
+ "items": [
+  {
+   "id": 1082000,
+   "name": "Work Gloves",
+   "category": "Equipment",
+   "sub_category": "Glove",
+   "price": 1200,
+   "stats": {
+    "reqLevel": 10,
+    "incPDD": 6,
+    "tuc": 5,
+    "incCRT": 1
+   },
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/items/01082000.png"
+  },
+  {
+   "id": 1372004,
+   "name": "Mithril Wand",
+   "category": "Equipment",
+   "sub_category": "Weapon",
+   "price": 5500,
+   "req_classes": [
+    "Magician"
+   ],
+   "stats": {
+    "reqLevel": 30,
+    "reqINT": 60,
+    "reqLUK": 20,
+    "incWAT": 27,
+    "incMAD": 55,
+    "tuc": 7,
+    "attackSpeed": 6
+   },
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/items/01372004.png",
+   "weapon": {
+    "type": "Wand",
+    "after_image": "mace",
+    "swing_reach_px": 77,
+    "stab_reach_px": 82
+   }
+  },
+  {
+   "id": 1462007,
+   "name": "Rower",
+   "category": "Equipment",
+   "sub_category": "Weapon",
+   "price": 16500,
+   "req_classes": [
+    "Bowman"
+   ],
+   "stats": {
+    "reqLevel": 50,
+    "reqSTR": 40,
+    "reqDEX": 105,
+    "incWAT": 72,
+    "tuc": 7,
+    "attackSpeed": 7,
+    "knockback": 30
+   },
+   "icon_url": "https://osmsdataexplorer.com/data/current/images/items/01462007.png",
+   "weapon": {
+    "type": "Crossbow",
+    "after_image": "crossBow",
+    "swing_reach_px": 60,
+    "stab_reach_px": 60
+   }
+  }
+ ]
+}
