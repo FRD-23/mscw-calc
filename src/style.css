@@ -521,48 +521,48 @@ td.maps { min-width: 240px; }
 @media (max-width: 560px) { .pick-row { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 4px; } .pick { flex: 0 0 230px; scroll-snap-align: start; } }
 
 /* ---- the bar that follows on every tab */
-.track { z-index: 15; background: var(--ink); color: var(--surface); }
-.track[hidden] { display: none; }
-.track button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-.track small { display: block; font-size: .78rem; opacity: .8; }
-.track b { font-weight: 650; }
+.trackbar { z-index: 15; background: var(--ink); color: var(--surface); }
+.trackbar[hidden] { display: none; }
+.trackbar button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.trackbar small { display: block; font-size: .78rem; opacity: .8; }
+.trackbar b { font-weight: 650; }
 .track-main { display: flex; align-items: center; gap: 10px; text-align: left; }
 .track-main .ico { background: none; }
-.track .who { min-width: 0; }
-.track .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-.track .nums { white-space: nowrap; }
-.track dl { margin: 0; display: grid; }
-.track dt { font-size: .75rem; opacity: .8; }
-.track dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.trackbar .who { min-width: 0; }
+.trackbar .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.trackbar .nums { white-space: nowrap; }
+.trackbar dl { margin: 0; display: grid; }
+.trackbar dt { font-size: .75rem; opacity: .8; }
+.trackbar dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 .track-go { display: flex; gap: 8px; }
 .track-go button { white-space: nowrap; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 8px; padding: 5px 12px; font-size: .87rem; }
-.track button:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+.trackbar button:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 @media (max-width: 1000px) {
   body.tracked #footer { padding-bottom: 120px; }
-  .track { position: fixed; left: 10px; right: 10px; bottom: max(8px, env(safe-area-inset-bottom)); border-radius: 14px; box-shadow: 0 6px 22px rgb(0 0 0 / 28%); }
+  .trackbar { position: fixed; left: 10px; right: 10px; bottom: max(8px, env(safe-area-inset-bottom)); border-radius: 14px; box-shadow: 0 6px 22px rgb(0 0 0 / 28%); }
   .track-main { width: 100%; min-height: 56px; padding: 8px 14px; }
-  .track .who { flex: 1; }
-  .track .nums { text-align: right; }
-  .track .nums b { font-size: 1.07rem; }
-  .track .chev { flex: none; transition: transform .15s; }
-  .track.open .chev { transform: rotate(180deg); }
+  .trackbar .who { flex: 1; }
+  .trackbar .nums { text-align: right; }
+  .trackbar .nums b { font-size: 1.07rem; }
+  .trackbar .chev { flex: none; transition: transform .15s; }
+  .trackbar.open .chev { transform: rotate(180deg); }
   .track-note { margin: 0; padding: 0 14px 10px; font-size: .84rem; }
   .track-more { display: none; padding: 4px 14px 14px; }
-  .track.open .track-more { display: block; }
+  .trackbar.open .track-more { display: block; }
   .track-name { display: none; }
-  .track dl { grid-template-columns: repeat(3, 1fr); gap: 10px 12px; padding: 10px 0 14px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+  .trackbar dl { grid-template-columns: repeat(3, 1fr); gap: 10px 12px; padding: 10px 0 14px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
   .track-go button { flex: 1; min-height: 44px; padding: 5px 6px; }
 }
 @media (min-width: 1001px) {
-  .track { position: sticky; top: 105px; display: flex; align-items: center; gap: 20px; height: 46px; padding: 0 max(20px, calc((100vw - 1240px) / 2)); font-size: .9rem; white-space: nowrap; overflow: hidden; }
+  .trackbar { position: sticky; top: 105px; display: flex; align-items: center; gap: 20px; height: 46px; padding: 0 max(20px, calc((100vw - 1240px) / 2)); font-size: .9rem; white-space: nowrap; overflow: hidden; }
   .track-main { padding: 0; cursor: default; pointer-events: none; }
-  .track .who small, .track-note, .track .chev { display: none; }
-  .track .nums { display: flex; align-items: baseline; gap: 8px; }
-  .track .nums small { font-size: .9rem; opacity: 1; }
+  .trackbar .who small, .track-note, .trackbar .chev { display: none; }
+  .trackbar .nums { display: flex; align-items: baseline; gap: 8px; }
+  .trackbar .nums small { font-size: .9rem; opacity: 1; }
   .track-more { display: flex; align-items: center; gap: 18px; flex: 1; min-width: 0; }
   .track-name { margin: 0; opacity: .8; overflow: hidden; text-overflow: ellipsis; }
-  .track dl { display: flex; gap: 16px; }
-  .track dl > div { display: flex; gap: 5px; align-items: baseline; }
+  .trackbar dl { display: flex; gap: 16px; }
+  .trackbar dl > div { display: flex; gap: 5px; align-items: baseline; }
   .track-go { margin-left: auto; }
   .track-go button { padding: 3px 10px; }
 }
@@ -570,6 +570,8 @@ td.maps { min-width: 240px; }
 .facts.you { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .93rem; color: var(--ink-2); }
 .facts.you b { color: var(--ink); }
 @media (max-width: 560px) { .dt.snug th, .dt.snug td { padding-left: 8px; padding-right: 8px; } .dt.snug tbody th { white-space: nowrap; } .dt.compact.snug tbody th { white-space: normal; } }
+@media (max-width: 430px) { .dt.snug thead th { white-space: normal; } .dt.snug .delta { padding: 1px 5px; gap: 2px; font-size: .76rem; } .dt.compact.snug th, .dt.compact.snug td { padding-left: 6px; padding-right: 6px; } }
+@media (max-width: 400px) { .dt.compact.snug td.num { white-space: normal; } }
 @media (max-width: 360px) { .dt.snug { font-size: .82rem; } .dt.snug thead th { white-space: normal; } .dt.snug .tag, .dt.snug .delta { padding: 1px 4px; gap: 2px; font-size: .74rem; } .dt.snug th, .dt.snug td { padding-left: 6px; padding-right: 6px; } }
 .ways-box { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); }
 .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; }
@@ -583,6 +585,6 @@ td.maps { min-width: 240px; }
 .roster { display: flex; gap: 8px; align-items: end; margin-bottom: 8px; }
 .roster .field { flex: 1; min-width: 0; }
 @media (prefers-color-scheme: dark) {
-  .track { background: var(--surface-3); color: var(--ink); border: 1px solid var(--line); }
+  .trackbar { background: var(--surface-3); color: var(--ink); border: 1px solid var(--line); }
 }
-@media (prefers-color-scheme: dark) and (min-width: 1001px) { .track { border-width: 0 0 1px; } }
+@media (prefers-color-scheme: dark) and (min-width: 1001px) { .trackbar { border-width: 0 0 1px; } }

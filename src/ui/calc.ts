@@ -154,14 +154,15 @@ export function currentAmmo(data: GameData): Ammo | undefined {
 }
 
 /**
- * The character as the formulas see it. `extras` (default on) adds the buffs
- * and the arrows/stars on top of the stat window; the ATTACK check turns it off.
+ * The character as the formulas see it. `buffsOn` (default) adds the buffs; off,
+ * it is what the stat window shows. Arrows and stars count in both: in game a
+ * crossbow of 81 with arrows of +2 shows the ATTACK of 83.
  */
-export function toCharacter(data: GameData, extras = true): CharacterInput {
+export function toCharacter(data: GameData, buffsOn = true): CharacterInput {
   const job = currentJob();
   const masterySkill = findMasterySkill(job, state.weapon, data.skills);
-  const b = extras ? currentBuffs(data) : { pad: 0, mad: 0, acc: 0 };
-  const ammo = extras ? currentAmmo(data)?.watk ?? 0 : 0;
+  const b = buffsOn ? currentBuffs(data) : { pad: 0, mad: 0, acc: 0 };
+  const ammo = currentAmmo(data)?.watk ?? 0;
   const level = state.level ?? 1;
   const stats = { STR: state.STR, DEX: state.DEX, INT: state.INT, LUK: state.LUK };
   const rule = accuracyRule(job);
@@ -477,7 +478,7 @@ function ammoField(data: GameData): string {
               <option value="0">${tr("— Chưa chọn (không cộng) —", "— None picked (adds nothing) —")}</option>
               ${list.map((a) => `<option value="${a.id}" ${a.id === state.ammoId ? "selected" : ""}>${esc(a.name.replace(/ for (Bows|Crossbows)$/, ""))} · +${a.watk} W.ATK${a.reqLevel > 1 ? ` · Lv ${a.reqLevel}` : ""}</option>`).join("")}
             </select></span></label>
-          <p class="hint">${tr("W.ATK của đạn cộng vào W.ATK vũ khí mỗi lần bắn (theo NiaDB). Ô Tổng W.ATK ở trên nhập số chưa gồm đạn.", "The ammo's W.ATK adds to the weapon's on every shot (per NiaDB). Enter Total W.ATK above without the ammo.")}</p>`;
+          <p class="hint">${tr("W.ATK của đạn cộng vào W.ATK vũ khí (theo NiaDB), dải ATTACK trong game cũng đã gồm đạn. Ô Tổng W.ATK ở trên nhập số chưa gồm đạn, ví dụ nỏ 81 với tên +2 thì nhập 81.", "The ammo's W.ATK adds to the weapon's (per NiaDB), and the ATTACK range in game includes it. Enter Total W.ATK above without the ammo: 81 for a crossbow of 81 with +2 arrows.")}</p>`;
 }
 
 function renderWatkCheck(el: HTMLElement, data: GameData, rs: Ruleset): void {
@@ -490,23 +491,23 @@ function renderWatkCheck(el: HTMLElement, data: GameData, rs: Ruleset): void {
     return;
   }
   if (!state.observedMin || !state.observedMax) {
-    el.innerHTML = `<p class="small">${tr(`Theo công thức, bảng nhân vật nên hiện <b class="tnum">${calc.min} – ${calc.max}</b> (chưa tính buff${ammo ? " và đạn" : ""}).`, `By the formula, the stat window should show <b class="tnum">${calc.min} – ${calc.max}</b> (without buffs${ammo ? " or ammo" : ""}).`)}</p>
+    el.innerHTML = `<p class="small">${tr(`Theo công thức, bảng nhân vật nên hiện <b class="tnum">${calc.min} – ${calc.max}</b> (${ammo ? `gồm ${ammo.name} +${ammo.watk}, ` : ""}chưa tính buff).`, `By the formula, the stat window should show <b class="tnum">${calc.min} – ${calc.max}</b> (${ammo ? `${ammo.name} +${ammo.watk} included, ` : ""}buffs off).`)}</p>
       <p class="hint">${tr("Nhập dải ATTACK game hiện để kiểm tra. Lệch thì web tìm W.ATK khớp.", "Enter the ATTACK range the game shows to check it. If it differs, the page finds the W.ATK that fits.")}</p>`;
     return;
   }
   const same = (r: { min: number; max: number }) => r.min === state.observedMin && r.max === state.observedMax;
   const ok = same(calc);
-  const okWithAmmo = !ok && ammo ? same(displayAttackRange({ ...c, totalWatk: c.totalWatk + ammo.watk }, rs)) : false;
+  const okBare = !ok && ammo ? same(displayAttackRange({ ...c, totalWatk: c.totalWatk - ammo.watk }, rs)) : false;
   const { totalWatk: _omit, ...rest } = c;
-  const fits = ok || okWithAmmo ? [] : inferWatkFromDisplay(rest, rs, { min: state.observedMin, max: state.observedMax });
-  const good = ok || okWithAmmo;
+  // the W.ATK field holds the number without the ammo
+  const fits = ok || okBare ? [] : inferWatkFromDisplay(rest, rs, { min: state.observedMin, max: state.observedMax }).map((w) => w - (ammo?.watk ?? 0));
+  const good = ok || okBare;
   el.innerHTML = `
     <div class="notice ${good ? "good" : "warn"}"><span class="ic">${good ? "✓" : "!"}</span><div>
       <p>${good ? tr("Khớp", "Match") : tr("Lệch", "Mismatch")}: ${tr("công thức ra", "formula gives")} <b class="tnum">${calc.min} – ${calc.max}</b>, ${tr("game hiện", "game shows")} <b class="tnum">${state.observedMin} – ${state.observedMax}</b>.</p>
-      ${okWithAmmo ? `<p class="small">${tr(`Khớp khi cộng cả ${ammo!.name} (+${ammo!.watk}): bảng nhân vật của bạn đã tính đạn. Ô W.ATK giữ số chưa gồm đạn là đúng.`, `It matches with ${ammo!.name} (+${ammo!.watk}) added: your stat window already counts the ammo. Keeping W.ATK without the ammo is right.`)}</p>` : ""}
+      ${okBare ? `<p class="small">${tr(`Khớp khi không có ${ammo!.name} (+${ammo!.watk}). Có thể lúc xem bảng bạn chưa gắn loại tên/đạn này, hoặc ô Tổng W.ATK đã gồm nó rồi: khi đó bỏ chọn đạn, nếu không sẽ bị cộng hai lần.`, `It matches without ${ammo!.name} (+${ammo!.watk}). Either it was not loaded when you read the window, or Total W.ATK already includes it: then deselect the ammo, or it counts twice.`)}</p>` : ""}
       ${!good ? (fits.length
-        ? `<p>${tr("W.ATK khớp được", "W.ATK that fits")}: <b>${fits.join(", ")}</b>. <button type="button" class="btn-link" id="use-watk">${tr(`Dùng ${fits[0]}`, `Use ${fits[0]}`)}</button></p>
-           ${ammo ? `<p class="small">${tr(`Nếu lúc xem bảng bạn đã gắn ${ammo.name}, số đó có thể đã gồm đạn: khi ấy W.ATK của bạn là ${fits[0]! - ammo.watk}.`, `If ${ammo.name} was loaded when you read the window, that number may include the ammo: then your W.ATK is ${fits[0]! - ammo.watk}.`)}</p>` : ""}`
+        ? `<p>${tr("W.ATK khớp được", "W.ATK that fits")}: <b>${fits.join(", ")}</b>. <button type="button" class="btn-link" id="use-watk">${tr(`Dùng ${fits[0]}`, `Use ${fits[0]}`)}</button></p>`
         : `<p class="hint">${tr("Không có W.ATK nguyên nào khớp: kiểm tra lại chỉ số, cấp mastery, hoặc hệ số vũ khí của patch này.", "No whole W.ATK fits: check the stats, mastery level, or this patch's weapon multiplier.")}</p>`) : ""}
     </div></div>`;
   el.querySelector("#use-watk")?.addEventListener("click", () => setState({ watk: fits[0]! }));
@@ -727,7 +728,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
   const casts90 = castsAtConfidence(m, hp, 0.9);
   const castWord = (n: number) => tr(`${n} lần`, n === 1 ? "1 cast" : `${n} casts`);
   const disp = magic ? null : displayAttackRange(c, rs); // with buffs and ammo
-  const dispWindow = magic ? null : displayAttackRange(toCharacter(data, false), rs); // what the stat window shows
+  const dispWindow = magic ? null : displayAttackRange(toCharacter(data, false), rs); // what the stat window shows: arrows in, buffs out
   const primary = magic ? "INT" : rs.weapons[c.weapon].primary;
   const secondary = magic ? null : rs.weapons[c.weapon].secondary[0]!;
   const secondaryName = magic ? "" : rs.weapons[c.weapon].secondary.join(tr(" hoặc ", " or ")); // STR and DEX count the same for daggers and claws
@@ -736,7 +737,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
 
   const buffNow = magic ? currentBuffs(data).mad : currentBuffs(data).pad;
   const ammoNow = currentAmmo(data);
-  const extrasWord = [buffNow ? (magic ? tr(`buff +${buffNow}`, `buffs +${buffNow}`) : `Attack Power +${buffNow}`) : "", ammoNow?.watk ? tr(`đạn +${ammoNow.watk}`, `ammo +${ammoNow.watk}`) : ""].filter(Boolean).join(", ");
+  const extrasWord = [buffNow ? (magic ? tr(`buff +${buffNow}`, `buffs +${buffNow}`) : `Attack Power +${buffNow}`) : ""][0]!;
   // ---- KPI row
   const kpis = `
     <div class="kpis" style="margin-top:16px">
@@ -831,7 +832,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
         <label class="field"><span>+ CRIT. DAMAGE (%)</span><input type="number" inputmode="numeric" id="wi-critdmg" value="${whatIf.critDmg}"></label>
       </div>
       ${before && after ? `
-      <div class="table-wrap" style="margin-top:12px"><table class="dt">
+      <div class="table-wrap" style="margin-top:12px"><table class="dt compact snug">
         <thead><tr><th scope="col">${tr("Chỉ số", "Metric")}</th><th scope="col" class="num">${tr("Hiện tại", "Now")}</th><th scope="col" class="num">${tr("Sau khi nâng", "After")}</th><th scope="col" class="num">${tr("Thay đổi", "Change")}</th></tr></thead>
         <tbody>
           ${before.range && after.range ? `<tr><th scope="row">ATTACK</th><td class="num">${before.range.min} – ${before.range.max}</td><td class="num">${after.range.min} – ${after.range.max}</td><td class="num">${delta(after.range.max - before.range.max, signed(after.range.max - before.range.max, 0), "up")}</td></tr>` : ""}

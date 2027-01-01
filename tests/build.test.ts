@@ -79,7 +79,7 @@ describe("the saved build", () => {
   it("buffs add Attack Power, ammo adds W.ATK", () => {
     setState({ ...typed, jobId: 320, weapon: "crossbow", watk: 83, skillId: 0, ammoId: arrow.id, buffs: { 1101006: 2 } });
     expect(toCharacter(data)).toMatchObject({ totalWatk: 87, attackPower: 40 });
-    expect(toCharacter(data, false)).toMatchObject({ totalWatk: 83, attackPower: 0 });
+    expect(toCharacter(data, false)).toMatchObject({ totalWatk: 87, attackPower: 0 }); // the window counts the arrows, not the buff
   });
 });
 

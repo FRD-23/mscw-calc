@@ -46,7 +46,7 @@ export function renderTrack(data: GameData, tab: string, go: (tab: "calc" | "mon
     cell(tr("Trúng", "Hit"), prob(a.hitRate)), cell("Crit", `${n0(c.critRatePct)}%`),
   ].join("");
   const target = tab === "calc" ? "results" : tab === "planner" ? "pl-results" : null;
-  el.className = open ? "track open" : "track";
+  el.className = open ? "trackbar open" : "trackbar";
   el.innerHTML = `
     <button type="button" class="track-main" id="track-main" aria-expanded="${open}" aria-controls="track-more">
       ${iconOf(monster, 32)}
