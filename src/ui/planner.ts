@@ -4,15 +4,15 @@
 // meso would buy. The search runs in a worker (planner-worker.ts).
 
 import {
-  autoCasts, averagePrice, castsAtConfidence, computeAttack, displayAttackRange, GAIN_KEYS, gainEq, getRuleset, hitModel, killChance, MARKET_ID, relevantScrolls, sourceDate, STALE_DAYS, WEAPON_SCROLL_SLOT, weekTrend,
-  type CharacterInput, type GainKey, type NeedJob, type NeedReport, type NeedRow, type PlanItem, type PlanJob, type PlanLevel, type PlanReport,
+  applyGains, autoCasts, averagePrice, castsAtConfidence, computeAttack, displayAttackRange, GAIN_KEYS, gainEq, getRuleset, hitModel, killChance, MARKET_ID, meanHit, relevantScrolls, sourceDate, STALE_DAYS, WEAPON_SCROLL_SLOT, weekTrend,
+  type CharacterInput, type GainKey, type NeedJob, type NeedReport, type NeedRow, type PlanItem, type PlanJob, type PlanLevel, type PlanReport, type ScrollPlan,
 } from "../engine";
 import { buffSkillDefs } from "../buffs";
 import { mainStat } from "../classes";
 import { specialMonsterIds, type GameData, type ScrollData } from "../data";
 import { tr } from "../i18n";
 import { buffControls, buffTag, buildReady, currentJob, currentMonster, currentSkill, currentSpec, missingFields, monsterFacts, monsterOptions, setState, state, toCharacter, toMonster, wireBuffs } from "./calc";
-import { $, compact, esc, iconOf, meso, n0, n1, prob, shortDate, storage, timeAgo } from "./dom";
+import { $, compact, esc, iconOf, meso, n0, n1, n2, pct, prob, shortDate, storage, timeAgo } from "./dom";
 import { on, paint, rerenderSoon } from "./paint";
 import { answer, type Answer, type Work, type WorkerJob, type WorkerReply } from "./planner-worker";
 import { setTrackNote } from "./track";
@@ -24,6 +24,9 @@ const SLOT_MAX: Record<SlotKey, number> = { glove: 5, cape: 5, overall: 10, earr
 const GOALS = [0.5, 0.9, 0.99];
 
 export interface PlanState {
+  mode: "damage" | "kill"; // the most damage, or a kill within N casts
+  spend: "worth" | "most"; // without a reachable goal: stop where it gets dear, or go as far as the budget allows
+  pick: Partial<Record<SlotKey, number>>; // scroll chosen by hand for an item (its id); absent = the page picks
   casts: number | null; // null = automatic (see PlanJob)
   conf: number; // wanted share of kills: 0.5 | 0.9 | 0.99
   slots: Record<SlotKey, number>;
@@ -32,13 +35,14 @@ export interface PlanState {
 }
 
 const DEFAULT: PlanState = {
-  casts: null, conf: 0.9, slots: { glove: 5, cape: 5, overall: 10, earring: 5, weapon: 0 }, budget: 5_000_000, npc: false,
+  mode: "damage", spend: "most", pick: {}, casts: null, conf: 0.9, slots: { glove: 5, cape: 5, overall: 10, earring: 5, weapon: 0 }, budget: 5_000_000, npc: false,
 };
 const KEY = "mscw-calc.plan.v1";
 function readPlan(): PlanState {
   const p = storage.get(KEY, DEFAULT);
   const clean = Object.fromEntries(SLOT_KEYS.map((k) => [k, clampSlots(p.slots?.[k] ?? DEFAULT.slots[k])])) as PlanState["slots"];
-  return { casts: p.casts ?? null, conf: GOALS.includes(p.conf) ? p.conf : p.conf >= 1 ? 0.99 : 0.9, slots: clean, budget: p.budget ?? null, npc: Boolean(p.npc) };
+  const pick = Object.fromEntries(SLOT_KEYS.flatMap((k) => (Number(p.pick?.[k]) > 0 ? [[k, Number(p.pick![k])]] : []))) as PlanState["pick"];
+  return { mode: p.mode === "kill" ? "kill" : "damage", spend: p.spend === "worth" ? "worth" : "most", pick, casts: p.casts ?? null, conf: GOALS.includes(p.conf) ? p.conf : p.conf >= 1 ? 0.99 : 0.9, slots: clean, budget: p.budget ?? null, npc: Boolean(p.npc) };
 }
 function clampSlots(n: unknown): number { return Math.min(15, Math.max(0, Math.floor(Number(n) || 0))); }
 let plan: PlanState = readPlan();
@@ -85,6 +89,9 @@ export function parseMeso(text: string): number | null {
   const mult = { k: 1e3, m: 1e6, tr: 1e6, "triệu": 1e6, trieu: 1e6, b: 1e9, "tỷ": 1e9, "tỉ": 1e9, ty: 1e9, ti: 1e9 }[m[2] ?? ""] ?? (v < 1000 ? 1e6 : 1);
   return Math.round(v * mult);
 }
+
+/** Scroll name, with the nickname players use. */
+const scrollName = (name: string): string => esc(name) + (/^Gloves Attack/.test(name) ? " (GFA)" : "");
 
 function slotName(k: SlotKey, c: CharacterInput): string | null {
   if (k === "weapon") return WEAPON_SCROLL_SLOT[c.weapon];
@@ -171,13 +178,14 @@ function question(data: GameData): { job: PlanJob; needs: NeedJob; rest: Pick<Co
     fresh.push({ key: k, slots: SLOT_MAX[k], options });
     if (!plan.slots[k]) continue;
     slots += plan.slots[k];
-    items.push({ key: k, slots: plan.slots[k], options });
+    const chosen = options.filter((o) => o.id === plan.pick[k]);
+    items.push(chosen.length ? { key: k, slots: plan.slots[k], options: chosen, must: true } : { key: k, slots: plan.slots[k], options });
   }
-  const input = { char, monster, spec, casts: plan.casts ?? 0, goal: plan.conf, items, budget: plan.budget };
+  const input = { char, monster, spec, casts: plan.mode === "kill" ? plan.casts ?? 0 : 0, goal: plan.conf, items, budget: plan.budget, spend: plan.spend };
   return {
     needs: { input, fresh, main: magic ? "INT" : mainStat(currentJob()) },
     job: {
-      input,
+      input: plan.mode === "damage" ? { ...input, objective: "damage", goal: 2 } : input, // 2: as much as possible, no finish line
     },
     rest: { scrolls, missingPrice: [...missing], slots, priced: items.reduce((s, it) => s + it.options.length, 0) },
   };
@@ -199,7 +207,28 @@ function targetCard(data: GameData, extra: string): string {
 }
 
 /** What the rows of the needs table rest on: picking another count or budget leaves them as they are. */
-const needsBase = (data: GameData): string => JSON.stringify([state, { ...plan, casts: 0, budget: 0 }, getPrices(), data.meta.clientBuild]);
+const needsBase = (data: GameData): string => JSON.stringify([state, { ...plan, casts: 0, budget: 0, mode: 0, spend: 0 }, getPrices(), data.meta.clientBuild]);
+/** Which scroll goes on an item: the page's choice or the reader's. (All slot numbers come first in the form, so Tab runs through them.) */
+function scrollSelect(data: GameData, k: SlotKey): string {
+  const c = toCharacter(data);
+  const spec = currentSpec(data);
+  const rs = getRuleset(state.ruleset);
+  const magic = spec.skill?.kind === "magic";
+  const slot = slotName(k, c);
+  const m0 = hitModel(c, toMonster(currentMonster(data)), rs, spec);
+  const prices = getPrices();
+  // strongest first: what one slot adds to the damage on average
+  const list = (relevantScrolls(data.scrolls, c, rs, magic, plan.npc) as ScrollData[]).filter((s) => s.slot === slot && !s.destroyRate).flatMap((s) => {
+    const { avg } = averagePrice(prices[String(s.id)], SOURCE_IDS);
+    const m = hitModel(applyGains(c, s.gain), toMonster(currentMonster(data)), rs, spec);
+    const up = m && m0 && meanHit(m0) > 0 ? (meanHit(m) / meanHit(m0) - 1) * (s.successRate / 100) : 0;
+    return avg !== null ? [{ s, avg, up }] : [];
+  }).sort((a, b) => b.up - a.up);
+  const picked_ = plan.pick[k];
+  return `<label class="field"><span class="help">${tr(`thường có ${SLOT_MAX[k]} slot`, `usually ${SLOT_MAX[k]} slots`)}</span><select data-scroll-pick="${k}" aria-label="${esc(tr(`Sớ cho ${slotLabel(k)}`, `Scroll for ${slotLabel(k)}`))}" ${plan.slots[k] && list.length ? "" : "disabled"}>
+              <option value="0">${tr("Web tự chọn", "Page picks")}</option>${list.map(({ s, avg, up }) => `<option value="${s.id}" ${s.id === picked_ ? "selected" : ""}>${s.successRate}% · ${esc(gainText(s.gain))} · ${meso(avg)} · +${n2(up * 100)}% dmg/slot${s.accountShared ? " · NPC" : ""}</option>`).join("")}</select></label>`;
+}
+
 const cacheKey = (data: GameData): string => JSON.stringify([state, plan, getPrices(), data.meta.clientBuild]);
 
 export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => void): void {
@@ -222,20 +251,23 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
   paint(form, `
       <div class="form-group">
         <div class="eyebrow">${tr("Mục tiêu", "Goal")}</div>
+        <div class="seg wide" role="group" aria-label="${esc(tr("Mục tiêu", "Goal"))}"><button type="button" data-mode="damage" aria-pressed="${plan.mode === "damage"}">${tr("Tăng damage", "Most damage")}</button><button type="button" data-mode="kill" aria-pressed="${plan.mode === "kill"}">${tr("Hạ trong N lần", "Kill in N casts")}</button></div>
         <label class="field"><span>${tr("Quái", "Monster")}</span><select id="pl-mob">${monsterOptions(data)}</select></label>
         <p class="hint" style="margin-top:6px">${tr("Đòn đánh", "Attack")}: <b>${esc(skill?.name ?? tr("Đánh thường", "Basic attack"))}</b> · <button type="button" class="btn-link" id="pl-edit">${tr("đổi ở tab Tính damage", "change in the Damage tab")}</button></p>
-        <div class="row cols-2">
+        ${plan.mode === "kill" ? `<div class="row cols-2">
           <label class="field"><span>${tr("Hạ trong (số lần dùng)", "Kill within (casts)")}</span><input type="number" inputmode="numeric" id="pl-casts" min="1" max="9999" value="${plan.casts ?? ""}" placeholder="${esc(auto && plan.casts === null ? tr(`tự chọn: ${auto}`, `auto: ${auto}`) : tr("tự chọn", "auto"))}"></label>
         </div>
         <div class="field" style="margin-top:4px"><span id="pl-conf-l">${tr("Bao nhiêu con chết trong số lần đó", "How many should die within that")}</span>
           <div class="seg" role="group" aria-labelledby="pl-conf-l">${GOALS.map((v) => `<button type="button" data-conf="${v}" aria-pressed="${plan.conf === v}">${esc(goalLabel(v))}</button>`).join("")}</div>
-        </div>
+        </div>` : ""}
       </div>
       <div class="form-group">
-        <div class="eyebrow">${tr("Slot nâng còn trống", "Upgrade slots left")}</div>
-        <div class="row cols-2">
-          ${SLOT_KEYS.map((k) => `<label class="field"><span>${esc(slotLabel(k))}</span><input type="number" inputmode="numeric" min="0" max="15" data-slot="${k}" value="${plan.slots[k]}"><span class="help">${tr(`thường có ${SLOT_MAX[k]}`, `usually ${SLOT_MAX[k]}`)}</span></label>`).join("")}
+        <div class="eyebrow">${tr("Slot còn trống và sớ muốn ép", "Free slots and scrolls")}</div>
+        <div class="slots">
+          ${SLOT_KEYS.map((k) => `<label class="field"><span>${esc(slotLabel(k))}</span><input type="number" inputmode="numeric" min="0" max="15" data-slot="${k}" value="${plan.slots[k]}"></label>`).join("")}
+          ${SLOT_KEYS.map((k) => scrollSelect(data, k)).join("")}
         </div>
+        ${SLOT_KEYS.some((k) => plan.pick[k]) ? `<button type="button" class="btn-link" id="pl-unpick">${tr("Để web chọn hết", "Let the page pick everything")}</button>` : ""}
         ${!plan.slots.weapon && WEAPON_SCROLL_SLOT[toCharacter(data).weapon] ? `<p class="hint">${tr("Vũ khí còn slot thì nhập vào: sớ vũ khí thường rẻ hơn sớ găng nhiều cho mỗi điểm tấn công.", "If the weapon has slots left, enter them: weapon scrolls usually cost far less than glove scrolls per attack point.")}</p>` : ""}
         <p class="hint">${tr("Sớ trượt vẫn mất slot. Sớ Chaos (có thể nổ đồ) không được đưa vào kế hoạch.", "A failed scroll still uses the slot. Chaos scrolls (can destroy the item) are left out of plans.")}</p>
       </div>
@@ -243,7 +275,8 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
         <div class="eyebrow">${tr("Ngân sách", "Budget")}</div>
         <label class="field"><span>${tr("Meso muốn tiêu tối đa", "Most meso you want to spend")}</span><input type="text" inputmode="text" autocapitalize="off" autocomplete="off" id="pl-budget" value="${plan.budget ? esc(meso(plan.budget)) : ""}" placeholder="${esc(tr("vd 5m, 500k, 1,5b", "e.g. 5m, 500k, 1.5b"))}" aria-describedby="pl-budget-read">
           <output id="pl-budget-read" class="help" for="pl-budget">${plan.budget ? `= ${n0(plan.budget)} meso` : tr("không giới hạn", "no limit")}</output></label>
-        <div class="chips" style="margin-top:8px">${[1e6, 5e6, 10e6, 50e6].map((v) => `<button type="button" class="chip" data-budget="${v}" aria-pressed="${plan.budget === v}">${meso(v)}</button>`).join("")}<button type="button" class="chip" data-budget="0" aria-pressed="${!plan.budget}">${tr("Không giới hạn", "No limit")}</button></div>
+        <div class="chips" style="margin-top:8px"><button type="button" class="chip" data-budget="worth" aria-pressed="${plan.spend === "worth"}" data-tip="${esc(tr("Dừng ở chỗ mà chi thêm thì mỗi +1% đắt lên nhanh", "Stops where each further +1% gets dear quickly"))}">${tr("Đáng tiền nhất", "Best value")}</button>${[1e6, 5e6, 10e6, 50e6].map((v) => `<button type="button" class="chip" data-budget="${v}" aria-pressed="${plan.spend === "most" && plan.budget === v}">${meso(v)}</button>`).join("")}<button type="button" class="chip" data-budget="0" aria-pressed="${plan.spend === "most" && !plan.budget}">${tr("Không giới hạn", "No limit")}</button></div>
+        <p class="hint">${plan.spend === "worth" ? tr("Dừng ở chỗ còn đáng tiền, không dùng hết ngân sách.", "Stops where it is still worth the meso instead of using the whole budget.") : plan.budget ? tr("Lấy kế hoạch mạnh nhất trong số tiền này.", "Takes the strongest plan this buys.") : tr("Lấy kế hoạch mạnh nhất, không tính tiền.", "Takes the strongest plan, whatever it costs.")}</p>
       </div>
       <div class="form-group">
         <div class="eyebrow">NPC</div>
@@ -260,13 +293,21 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
   // ---- inputs
   on($("#pl-mob", form), "change", (e) => setState({ monsterId: Number((e.target as HTMLSelectElement).value) }));
   on($("#pl-edit", form), "click", goCalc);
-  on($("#pl-casts", form), "change", (e) => {
+  on(form.querySelector("#pl-casts"), "change", (e) => {
     const inp = e.target as HTMLInputElement;
     const v = inp.value === "" ? null : Math.min(9999, Math.max(1, Math.floor(Number(inp.value) || 1)));
     inp.value = v === null ? "" : String(v);
     setPlan({ casts: v });
   });
   form.querySelectorAll<HTMLButtonElement>("[data-conf]").forEach((b) => on(b, "click", () => setPlan({ conf: Number(b.dataset.conf) })));
+  form.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => on(b, "click", () => setPlan({ mode: b.dataset.mode as PlanState["mode"] })));
+  on(form.querySelector("#pl-unpick"), "click", () => setPlan({ pick: {} }));
+  form.querySelectorAll<HTMLSelectElement>("[data-scroll-pick]").forEach((el) => on(el, "change", () => {
+    const pick = { ...plan.pick };
+    const k = el.dataset.scrollPick as SlotKey;
+    if (Number(el.value)) pick[k] = Number(el.value); else delete pick[k];
+    setPlan({ pick });
+  }));
   form.querySelectorAll<HTMLInputElement>("[data-slot]").forEach((inp) => on(inp, "change", () => {
     const v = clampSlots(inp.value);
     inp.value = String(v);
@@ -281,12 +322,13 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
   on(budgetInput, "change", () => {
     if (budgetInput.value.trim() === "") { setPlan({ budget: null }); return; }
     const v = parseMeso(budgetInput.value);
-    if (v !== null) setPlan({ budget: v > 0 ? v : null });
+    if (v !== null) setPlan({ budget: v > 0 ? v : null, spend: "most" });
   });
   on($("#pl-npc", form), "change", (e) => setPlan({ npc: (e.target as HTMLInputElement).checked }));
   form.querySelectorAll<HTMLButtonElement>("[data-budget]").forEach((b) => on(b, "click", () => {
+    if (b.dataset.budget === "worth") { setPlan({ budget: null, spend: "worth" }); return; }
     const v = Number(b.dataset.budget);
-    setPlan({ budget: v > 0 ? v : null });
+    setPlan({ budget: v > 0 ? v : null, spend: "most" });
   }));
 
   // ---- results: cached per input, else asked for. Until the answer comes the
@@ -345,9 +387,11 @@ function renderResults(out: HTMLElement, data: GameData, v: Computed): void {
   const index = picked?.key === key && p.levels[picked.index] ? picked.index : p.best;
   const level = p.levels[index];
   const axis = p.axis === "incMAD" ? "M.ATK" : "W.ATK";
-  setTrackNote(level && p.now < plan.conf
-    ? tr(`Ép xong, hạ trong ${castWord(p.casts)}: ${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}`, `Scrolled, within ${castWord(p.casts)}: ${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}`)
-    : null);
+  setTrackNote(!level ? null : p.damage
+    ? tr(`Ép xong: damage ${up(p, level.chance)} · ${meso(level.cost.mean)}`, `Scrolled: damage ${up(p, level.chance)} · ${meso(level.cost.mean)}`)
+    : p.now < plan.conf
+      ? tr(`Ép xong, hạ trong ${castWord(p.casts)}: ${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}`, `Scrolled, within ${castWord(p.casts)}: ${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}`)
+      : null);
   paint(out, targetCard(data, kpis(v, level) + status(v))
     + needsCard(data, v, key)
     + (level ? planCard(v, level) : "")
@@ -357,22 +401,36 @@ function renderResults(out: HTMLElement, data: GameData, v: Computed): void {
   wire(out, key);
 }
 
+/** "+4.2%" for a level of a damage plan. */
+const up = (p: ScrollPlan, x: number): string => (p.damage ? pct((x * p.damage.span * 100) / p.damage.now, 1) : "");
+const hitOf = (p: ScrollPlan, x: number): string => (p.damage ? n0(p.damage.now + x * p.damage.span) : "");
+
 /** Now → after scrolling → what it costs. */
 function kpis(v: Computed, level: PlanLevel | undefined): string {
   const { plan: p } = v;
+  const cost = level ? `<div class="kpi accent"><span class="label">${tr("Tốn", "Cost")}</span><span class="value">${meso(level.cost.mean)}<small>meso</small></span><span class="sub">${level.cost.max - level.cost.mean < level.cost.mean * 0.01 ? tr("giá cố định", "fixed cost") : tr(`trung bình · 9/10 lần ≤ ${meso(level.cost.p90)}`, `on average · 9 in 10 times ≤ ${meso(level.cost.p90)}`)}</span></div>` : "";
+  if (p.damage) {
+    const row = v.rows.find((r) => r.casts === p.casts);
+    const after = level && row ? row.after[p.levels.indexOf(level)] : undefined;
+    return `
+      <div class="kpis" style="margin-top:16px">
+        <div class="kpi"><span class="label">${tr("Damage mỗi hit", "Damage per hit")}</span><span class="value">${hitOf(p, 0)}</span><span class="sub">${row ? tr(`hạ trong ${castWord(p.casts)}: ${prob(row.now)}`, `within ${castWord(p.casts)}: ${prob(row.now)}`) : ""}</span></div>
+        ${level ? `<div class="kpi accent"><span class="label">${tr("Sau khi ép", "After scrolling")}</span><span class="value">${hitOf(p, level.chance)}<small>${up(p, level.chance)}</small></span><span class="sub">${level.high - level.low < 0.002 ? tr("chắc chắn: chỉ dùng sớ 100%", "guaranteed: only 100% scrolls") : tr(`xui ${up(p, level.low)} · hên ${up(p, level.high)}`, `unlucky ${up(p, level.low)} · lucky ${up(p, level.high)}`)}${after !== undefined ? ` · ${tr(`hạ trong ${castWord(p.casts)}: ${prob(after)}`, `within ${castWord(p.casts)}: ${prob(after)}`)}` : ""}</span></div>${cost}` : ""}
+      </div>`;
+  }
   const sure = level && level.high - level.low < 0.005;
   const within = tr(`số con chết trong ≤ ${p.casts} lần dùng`, `of kills take ≤ ${castWord(p.casts)}`);
   return `
       <div class="kpis" style="margin-top:16px">
         <div class="kpi"><span class="label">${tr("Bây giờ", "Now")}</span><span class="value">${prob(p.now)}</span><span class="sub">${within}</span></div>
-        ${level ? `<div class="kpi accent"><span class="label">${tr("Sau khi ép", "After scrolling")}</span><span class="value">${prob(level.chance)}</span><span class="sub">${sure ? tr("chắc chắn: chỉ dùng sớ 100%", "guaranteed: only 100% scrolls") : tr(`xui (1/10): ${prob(level.low)} · hên (1/10): ${prob(level.high)}`, `unlucky (1 in 10): ${prob(level.low)} · lucky (1 in 10): ${prob(level.high)}`)}</span></div>
-        <div class="kpi accent"><span class="label">${tr("Tốn", "Cost")}</span><span class="value">${meso(level.cost.mean)}<small>meso</small></span><span class="sub">${level.cost.max - level.cost.mean < level.cost.mean * 0.01 ? tr("giá cố định", "fixed cost") : tr(`trung bình · 9/10 lần ≤ ${meso(level.cost.p90)}`, `on average · 9 in 10 times ≤ ${meso(level.cost.p90)}`)}</span></div>` : ""}
+        ${level ? `<div class="kpi accent"><span class="label">${tr("Sau khi ép", "After scrolling")}</span><span class="value">${prob(level.chance)}</span><span class="sub">${sure ? tr("chắc chắn: chỉ dùng sớ 100%", "guaranteed: only 100% scrolls") : tr(`xui (1/10): ${prob(level.low)} · hên (1/10): ${prob(level.high)}`, `unlucky (1 in 10): ${prob(level.low)} · lucky (1 in 10): ${prob(level.high)}`)}</span></div>${cost}` : ""}
       </div>`;
 }
 
 /** Can the goal be reached, what stands in the way, and which nearby goals can. */
 function status(v: Computed): string {
   const { plan: p } = v;
+  if (p.damage || plan.mode === "damage") return damageStatus(v);
   const goal = tr(`${goalLabel(plan.conf).toLowerCase()} chết trong ${castWord(p.casts)}`, `${goalLabel(plan.conf).toLowerCase()} dead within ${castWord(p.casts)}`);
   const best = p.levels[p.best];
   const reach = p.levels[p.goalAt];
@@ -392,13 +450,31 @@ function status(v: Computed): string {
     const cheapest = p.levels[0];
     const need = reach ? tr(`Để ${goal} cần khoảng ${meso(reach.cost.mean)}.`, `To have ${goal} takes about ${meso(reach.cost.mean)}.`) : tr("Thêm meso cũng chưa tới mốc, nhưng vẫn đánh nhanh hơn.", "More meso would not reach the goal either, but would still kill faster.");
     return best
-      ? box("warn", tr(`Ngân sách ${meso(plan.budget!)} chưa đủ tới mốc.`, `A ${meso(plan.budget!)} budget does not reach the goal.`), `${need} ${tr("Kế hoạch dưới là cách tốt nhất trong số tiền này.", "The plan below is the best this budget buys.")}`, reach ? "" : nearby(v))
+      ? box("warn", tr(`Ngân sách ${meso(plan.budget!)} chưa đủ tới mốc.`, `A ${meso(plan.budget!)} budget does not reach the goal.`), `${need} ${tr("Kế hoạch dưới là cách tốt nhất trong số tiền này.", "The plan below is the best this budget buys.")}`, (reach ? "" : nearby(v)) + toDamage())
       : box("warn", tr(`Ngân sách ${meso(plan.budget!)} chưa mua được gì đáng kể.`, `A ${meso(plan.budget!)} budget buys nothing that matters here.`), `${cheapest ? tr(`Bước rẻ nhất trong bảng dưới tốn khoảng ${meso(cheapest.cost.mean)}.`, `The cheapest step in the table below costs about ${meso(cheapest.cost.mean)}.`) : ""} ${need}`);
   }
   const why = top && p.ceiling >= plan.conf
     ? tr(`Ép tốt nhất có thể thì trung bình cũng chỉ ${prob(top.chance)}; chỉ tới mốc khi sớ 10% trúng liên tục.`, `The best plan averages ${prob(top.chance)}; only a long streak of lucky 10% scrolls would get there.`)
     : tr(`Kể cả mọi sớ đều trúng, tỉ lệ cũng chỉ ${prob(p.ceiling)}. Thêm meso không giúp được, cần thêm slot, vũ khí mới hoặc level.`, `Even if every scroll worked it would be ${prob(p.ceiling)}. More meso does not help; more slots, a new weapon or levels would.`);
-  return box("warn", tr(`Chỉ ép sớ thì chưa tới mốc “${goal}”.`, `Scrolls alone do not reach “${goal}”.`), `${why}${best ? ` ${tr("Kế hoạch dưới dừng ở chỗ còn đáng tiền.", "The plan below stops where it is still worth the meso.")}` : ""}`, nearby(v));
+  return box("warn", tr(`Chỉ ép sớ thì chưa tới mốc “${goal}”.`, `Scrolls alone do not reach “${goal}”.`), `${why}${best ? ` ${plan.spend === "worth" ? tr("Kế hoạch dưới dừng ở chỗ còn đáng tiền.", "The plan below stops where it is still worth the meso.") : tr("Kế hoạch dưới đưa tỉ lệ này lên cao nhất có thể.", "The plan below takes the share as high as it goes.")}` : ""}`, nearby(v) + toDamage());
+}
+
+/** A goal that depends on crits alone can skip the strongest scrolls, so offer the other goal. */
+const toDamage = () => `<p class="small" style="margin-top:8px">${tr("Muốn mạnh lên nói chung, không chỉ cho mốc này?", "Want to get stronger in general, not just for this goal?")} <button type="button" class="btn-link" id="to-damage">${tr("Chuyển sang mục tiêu Tăng damage", "Switch to most damage")}</button></p>`;
+
+/** What decided the plan shown, in one sentence. */
+function damageStatus(v: Computed): string {
+  const { plan: p } = v;
+  const box = (kind: "good" | "warn", text: string) => `<div class="notice ${kind}" id="pl-status" role="status" style="margin-top:14px"><span class="ic">${kind === "good" ? "✓" : "!"}</span><p>${text}</p></div>`;
+  if (!v.slots) return box("warn", tr("<b>Bạn chưa nhập slot trống nào.</b> Nhập số slot còn lại của từng món.", "<b>No free slots entered.</b> Type how many slots each item has left."));
+  if (!v.priced) return box("warn", `<b>${tr("Chưa sớ nào có giá.", "No scroll has a price.")}</b> <a href="#prices" class="btn-link" data-goto="prices">${tr("Nhập giá ở bảng dưới", "Add prices in the table below")}</a>`);
+  const best = p.levels[p.best];
+  if (!best) return box("warn", tr(`Ngân sách ${meso(plan.budget ?? 0)} chưa mua được sớ nào đáng kể.`, `A ${meso(plan.budget ?? 0)} budget buys no scroll that matters.`));
+  const gain = `<b>${tr(`damage ${up(p, best.chance)}`, `${up(p, best.chance)} damage`)}</b>`;
+  if (plan.spend === "worth") return box("good", tr(`Chỗ đáng tiền nhất: ${gain} với khoảng ${meso(best.cost.mean)}. Chi thêm thì mỗi +1% đắt lên nhanh.`, `Best value: ${gain} for about ${meso(best.cost.mean)}. Past that each +1% gets dear quickly.`));
+  return box("good", p.capped
+    ? tr(`Mạnh nhất trong ${meso(plan.budget!)}: ${gain}.`, `The strongest ${meso(plan.budget!)} buys: ${gain}.`)
+    : tr(`Mạnh nhất mà số slot này làm được: ${gain}, khoảng ${meso(best.cost.mean)}.`, `The strongest these slots allow: ${gain}, for about ${meso(best.cost.mean)}.`));
 }
 
 type Goal = { casts: number; conf: number };
@@ -439,14 +515,14 @@ function planCard(v: Computed, level: PlanLevel): string {
         <ol class="steps">${steps.map(({ k, list }) => `<li><div><div class="what">${esc(slotLabel(k))} <span class="muted small">· ${tr(`${plan.slots[k]} slot`, `${plan.slots[k]} slot${plan.slots[k] === 1 ? "" : "s"}`)}</span></div>
           <div class="how">${list.map((u) => {
             const s = byId.get(u.id);
-            return `<span>${s ? iconOf(withTwinIcon(s, v.scrolls), 20, "inline") : ""}${esc(u.name)}${s?.accountShared ? ` <span class="tag brand">NPC</span>` : ""} <span class="tag">${Math.round(u.p * 100)}%</span> × <b class="tnum">${n1(u.mean)}</b></span>`;
+            return `<span>${s ? iconOf(withTwinIcon(s, v.scrolls), 20, "inline") : ""}${scrollName(u.name)}${s?.accountShared ? ` <span class="tag brand">NPC</span>` : ""} <span class="tag">${Math.round(u.p * 100)}%</span> × <b class="tnum">${n1(u.mean)}</b></span>`;
           }).join("")}</div></div></li>`).join("")}</ol>
         <h3>${tr("Danh sách mua", "Shopping list")}</h3>
         <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Danh sách mua", "Shopping list"))}"><table class="dt sticky-first" id="shop">
           <thead><tr><th scope="col">${tr("Sớ", "Scroll")}</th><th scope="col" class="num">${tr("Nên mua", "Buy")}</th><th scope="col" class="num">${tr("Giá", "Price")}</th><th scope="col" class="num">${tr("Dùng TB", "Avg used")}</th><th scope="col" class="num">${tr("Tỉ lệ", "Success")}</th></tr></thead>
           <tbody>${[...shop.values()].map((u) => {
             const s = byId.get(u.id);
-            return `<tr><td class="name"><span class="namecell">${s ? iconOf(withTwinIcon(s, v.scrolls), 24) : ""}${esc(u.name)}${s?.accountShared ? ` <span class="tag brand">NPC</span>` : ""}</span></td><td class="num"><b>${Math.max(1, u.p90)}</b></td><td class="num">${meso(u.price)}</td><td class="num">${n1(u.mean)}</td><td class="num">${Math.round(u.p * 100)}%</td></tr>`;
+            return `<tr><td class="name"><span class="namecell">${s ? iconOf(withTwinIcon(s, v.scrolls), 24) : ""}${scrollName(u.name)}${s?.accountShared ? ` <span class="tag brand">NPC</span>` : ""}</span></td><td class="num"><b>${Math.max(1, u.p90)}</b></td><td class="num">${meso(u.price)}</td><td class="num">${n1(u.mean)}</td><td class="num">${Math.round(u.p * 100)}%</td></tr>`;
           }).join("")}</tbody>
           <caption>${sure ? tr(`Tổng: ${meso(level.cost.mean)} meso.`, `Total: ${meso(level.cost.mean)} meso.`) : tr(`Cả kế hoạch: trung bình ${meso(level.cost.mean)}, 9/10 lần không quá ${meso(level.cost.p90)}. “Nên mua” đủ cho 9/10 lần; mua dần theo kết quả thì đỡ dư.`, `Whole plan: ${meso(level.cost.mean)} on average, no more than ${meso(level.cost.p90)} 9 times in 10. “Buy” covers 9 runs in 10; buying as you go leaves less over.`)}</caption>
         </table></div>
@@ -459,17 +535,23 @@ function planCard(v: Computed, level: PlanLevel): string {
 function levelsCard(v: Computed, index: number): string {
   const { plan: p } = v;
   if (!p.levels.length) return "";
+  const share = (x: number) => (p.damage ? `<span class="cellbar"><span class="meter" aria-hidden="true"><i style="width:${(x * 100).toFixed(1)}%"></i></span><b class="tnum">${up(p, x)}</b></span>` : cell(x || p.now));
   return `
     <div class="card">
       <div class="card-head"><div><h2>${tr("Chi thêm được gì?", "What does more meso buy?")}</h2>
-        <p class="desc">${tr(`Tỉ lệ quái chết trong ${castWord(p.casts)} sau khi ép, theo số meso bỏ ra. Bấm một dòng để xem kế hoạch của dòng đó.`, `Share of kills within ${castWord(p.casts)} after scrolling, by meso spent. Click a row to see its plan.`)}</p></div></div>
+        <p class="desc">${p.damage ? tr("Damage mỗi hit tăng bao nhiêu sau khi ép, theo số meso bỏ ra. Bấm một dòng để xem kế hoạch của dòng đó.", "How much damage per hit rises after scrolling, by meso spent. Click a row to see its plan.") : tr(`Tỉ lệ quái chết trong ${castWord(p.casts)} sau khi ép, theo số meso bỏ ra. Bấm một dòng để xem kế hoạch của dòng đó.`, `Share of kills within ${castWord(p.casts)} after scrolling, by meso spent. Click a row to see its plan.`)}</p></div></div>
       <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Chi thêm được gì?", "What does more meso buy?"))}"><table class="dt clickable" id="levels">
         <thead><tr><th scope="col">Meso</th><th scope="col">${tr("Sau khi ép", "After")}</th><th scope="col" class="num">${tr("Mỗi +1%", "Per +1%")}</th></tr></thead>
-        <tbody><tr class="static"><th scope="row">0 <span class="muted small">${tr("bây giờ", "now")}</span></th><td>${cell(p.now)}</td><td class="num">–</td></tr>${p.levels.map((l, i) => {
+        <tbody><tr class="static"><th scope="row">0 <span class="muted small">${tr("bây giờ", "now")}</span></th><td>${share(0)}</td><td class="num">–</td></tr>${p.levels.map((l, i) => {
           const before = p.levels[i - 1];
-          const per = (l.cost.mean - (before?.cost.mean ?? 0)) / ((l.chance - (before?.chance ?? p.now)) * 100);
-          const tag = i === p.best ? (i === p.goalAt ? tr("tới mốc", "reaches the goal") : p.capped ? tr("trong ngân sách", "within budget") : tr("nên dừng ở đây", "stop here")) : i === p.goalAt ? tr("tới mốc", "reaches the goal") : "";
-          return `<tr data-level="${i}" class="${i === index ? "sel" : ""}" tabindex="0" ${i === index ? 'aria-current="true"' : ""}><th scope="row">${meso(l.cost.mean)}${tag ? ` <span class="tag ${i === p.best ? "brand" : ""}">${tag}</span>` : ""}</th><td>${cell(l.chance)}</td><td class="num">${meso(per)}</td></tr>`;
+          const more = (l.chance - (before?.chance ?? p.now)) * 100 * (p.damage ? p.damage.span / p.damage.now : 1);
+          const per = more > 1e-3 ? (l.cost.mean - (before?.cost.mean ?? 0)) / more : null;
+          const tags = [
+            i === p.goalAt ? tr("tới mốc", "reaches the goal") : i === p.best && p.capped ? tr("trong ngân sách", "within budget") : "",
+            i === p.worth && i !== p.goalAt ? tr("đáng tiền nhất", "best value") : "",
+            i === p.levels.length - 1 && i !== p.goalAt && i !== p.worth && !p.capped ? tr("mạnh nhất", "strongest") : "",
+          ].filter(Boolean).map((x) => ` <span class="tag ${i === p.best ? "brand" : ""}">${x}</span>`).join("");
+          return `<tr data-level="${i}" class="${i === index ? "sel" : ""}" tabindex="0" ${i === index ? 'aria-current="true"' : ""}><th scope="row">${meso(l.cost.mean)}${tags}</th><td>${share(l.chance)}</td><td class="num">${per !== null ? meso(per) : "–"}</td></tr>`;
         }).join("")}</tbody>
       </table></div>
     </div>`;
@@ -648,7 +730,7 @@ function pricesCard(v: Computed, axis: string): string {
           const where = typeof entry.where === "string" ? entry.where : "";
           const onlyManual = used.length === 1 && used[0] !== MARKET_ID && used[0] !== "npc";
           return `<tr class="${s.destroyRate > 0 ? "dim" : ""}">
-            <td class="name"><span class="namecell">${iconOf(withTwinIcon(s, v.scrolls), 24)}${esc(s.name)}${s.accountShared ? ` <span class="tag brand" data-tip="${esc(where)}" tabindex="0">NPC</span>` : ""}</span></td>
+            <td class="name"><span class="namecell">${iconOf(withTwinIcon(s, v.scrolls), 24)}${scrollName(s.name)}${s.accountShared ? ` <span class="tag brand" data-tip="${esc(where)}" tabindex="0">NPC</span>` : ""}</span></td>
             <td>${esc(s.slot)}</td>
             <td class="num">${esc(tierText(s))}</td>
             <td>${esc(gainText(s.gain))}</td>
@@ -669,8 +751,9 @@ function notesCard(v: Computed, axis: string): string {
     <div class="card">
       <div class="card-head"><div><h2>${tr("Cách trang tính", "How the planner works")}</h2></div></div>
       <ul class="small" style="margin:0;padding-left:18px;line-height:1.7">
+        ${v.plan.damage ? `<li>${tr("Mục tiêu “Tăng damage” so mọi sớ bằng damage trung bình mỗi hit (có crit, có trượt), không phụ thuộc HP quái. Mục tiêu “Hạ trong N lần” chỉ nhìn tỉ lệ hạ ở đúng mốc đó, nên có lúc nó chọn sớ crit thay vì GFA.", "“Most damage” compares scrolls by the average damage per hit (crits and misses included), whatever the monster's HP. “Kill in N casts” only looks at the chance at that count, so it can prefer crit scrolls to glove attack.")}</li>` : ""}
         <li>${tr("Trang tìm cách ép làm tăng tỉ lệ quái chết trong số lần dùng bạn chọn, tính từ phân bố damage đầy đủ (có crit). Tỉ lệ sau khi ép đã tính cả lúc sớ trượt.", "The page looks for the scrolls that raise the share of kills within the casts you picked, from the full damage distribution (crits included). The share after scrolling already counts failed scrolls.")}</li>
-        <li>${tr("“Nên dừng ở đây”: sau điểm đó, mỗi phần trăm thêm đắt lên nhanh.", "“Stop here”: past that point each further percent gets dear quickly.")}</li>
+        <li>${tr("“Đáng tiền nhất”: sau điểm đó, mỗi phần trăm thêm đắt lên nhanh.", "“Best value”: past that point each further percent gets dear quickly.")}</li>
         ${w.length ? `<li>${tr("Quy đổi ở mốc này", "Conversions at this goal")}: ${w.map(([k, x]) => `1 ${axis} ≈ ${n1(1 / x)} ${GAIN_LABEL[k] ?? k}`).join(" · ")}.</li>` : ""}
         <li>${tr("Mỗi slot chọn sớ theo kết quả các lần trước. Sớ trượt vẫn mất slot. Sớ Chaos bị loại vì nổ đồ là mất hết chỉ số đã ép trên món đó.", "Each slot picks its scroll from the results so far. A failed scroll still uses the slot. Chaos scrolls are left out because a destroyed item loses everything scrolled on it.")}</li>
         <li>${tr("Đã tính đánh trượt theo ACC ở tab Tính damage. Sớ DEX cộng cả ACC nên được tính phần đó. Chưa xét sớ Accuracy.", "Misses are counted from the ACC in the Damage tab. DEX scrolls also add ACC, which is included. Accuracy scrolls are not considered.")}</li>
@@ -685,10 +768,11 @@ function wire(out: HTMLElement, key: string): void {
     on(row, "keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(row); } });
   });
   rows("tr[data-level]", (row) => { picked = { key, index: Number(row.dataset.level) }; listeners.forEach((f) => f()); });
-  rows("tr[data-casts]", (row) => setPlan({ casts: Number(row.dataset.casts) }));
+  rows("tr[data-casts]", (row) => setPlan({ mode: "kill", casts: Number(row.dataset.casts) }));
+  on(out.querySelector("#to-damage"), "click", () => setPlan({ mode: "damage" }));
   out.querySelectorAll<HTMLButtonElement>("[data-goal]").forEach((b) => on(b, "click", () => {
     const [casts, conf] = b.dataset.goal!.split(":").map(Number) as [number, number];
-    setPlan({ casts, conf });
+    setPlan({ mode: "kill", casts, conf });
   }));
   out.querySelectorAll<HTMLInputElement>("input.price").forEach((inp) => on(inp, "change", () => {
     const v = inp.value === "" ? null : Math.max(0, Number(inp.value));

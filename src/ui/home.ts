@@ -67,7 +67,7 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
 
     <div class="features">
       ${card("calc", anySkill ? iconOf(anySkill, 40) : "", tr("Tính damage", "Damage"), tr("Damage mỗi hit, xác suất hạ trong N lần, so vũ khí cũ với mới, lưu nhiều nhân vật.", "Damage per hit, chance to kill in N casts, old against new weapon, several characters."))}
-      ${card("planner", scroll ? iconOf(scroll, 40) : "", tr("Kế hoạch sớ", "Scroll planner"), tr("Muốn hạ trong 1, 2, 3 lần thì cần thêm bao nhiêu stat và bao nhiêu tiền sớ.", "How many more stats, and how much in scrolls, a kill within 1, 2 or 3 casts takes."))}
+      ${card("planner", scroll ? iconOf(scroll, 40) : "", tr("Kế hoạch sớ", "Scroll planner"), tr("Ép sớ gì cho mạnh nhất với số meso bạn có; muốn hạ trong 1, 2, 3 lần thì cần gì.", "The strongest scrolls for your meso, and what a kill within 1, 2 or 3 casts takes."))}
       ${card("monsters", mush ? iconOf(mush, 40) : "", tr("Quái", "Monsters"), tr("Lọc theo level, map, nguyên tố; xem số lần hạ và EXP mỗi lần dùng.", "Filter by level, map and element; see casts per kill and EXP per cast."))}
       ${card("formulas", weapon ? iconOf(weapon, 40) : "", tr("Công thức", "Formulas"), tr("Công thức damage, hệ số vũ khí, bảng quy đổi theo nghề.", "Damage formulas, weapon multipliers, conversions by job."))}
       ${card("patches", `<span class="ficon" aria-hidden="true">Δ</span>`, "Patch notes", tr("Những gì đổi trong dữ liệu game qua từng bản.", "What changed in the game data, build by build."))}

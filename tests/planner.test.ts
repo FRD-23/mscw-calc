@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   applyGain, axisWeights, castsAtConfidence, computeAttack, damageQuantile, gainEq, hitModel, killChance, killChanceByScale, killCurve,
-  levelUp, needReport, planReport, planScrolls, RULESET_V3_0_0, sumUniformCdf,
+  levelUp, meanHit, needReport, planReport, planScrolls, RULESET_V3_0_0, sumUniformCdf,
   type CharacterInput, type HitModel, type MonsterInput, type PlanInput, type PlanItem, type SkillInfo,
 } from "../src/engine";
 
@@ -301,5 +301,51 @@ describe("needReport: what would N casts take?", () => {
   it("says so when scrolls cannot get there, without claiming a price", () => {
     expect(r.rows[0]).toMatchObject({ casts: 1, cost: null });
     expect(r.rows[0]!.top).toBeLessThan(0.9);
+  });
+});
+
+describe("planScrolls: most damage, full budget, scrolls chosen by hand", () => {
+  // real prices of Dec 30: GFA against glove crit
+  const GFA = { id: 11, name: "GFA 60%", p: 0.6, price: 2_600_000, gain: { incWAT: 2 } };
+  const GFA100 = { id: 12, name: "GFA 100%", p: 1, price: 410_000, gain: { incWAT: 1 } };
+  const CRIT = { id: 13, name: "crit 60%", p: 0.6, price: 189_000, gain: { incCRT: 2 } };
+  const G: PlanItem = { key: "glove", slots: 2, options: [GFA, GFA100, CRIT] };
+  const O: PlanItem = { key: "overall", slots: 6, options: [{ id: 21, name: "DEX 60%", p: 0.6, price: 300_000, gain: { incDEX: 2 } }, { id: 22, name: "DEX 100%", p: 1, price: 55_000, gain: { incDEX: 1 } }] };
+  const dmg = (over: Partial<PlanInput> = {}) => planScrolls({ char: char(), monster: MYEWOOD, spec, casts: 3, goal: 2, items: [G, O], budget: null, objective: "damage", spend: "most", ...over }, rs)!;
+  const ids = (p: ReturnType<typeof dmg>) => new Set(p.levels[p.best]!.usage.map((u) => u.id));
+  const D = (g: Record<string, number>) => meanHit(hitModel(Object.entries(g).reduce((c, [k, v]) => applyGain(c, k as "incWAT", v), char()), MYEWOOD, rs, spec)!);
+
+  it("the average hit matches the attack calculation", () => {
+    const r = computeAttack(char(), MYEWOOD, rs, spec);
+    if (!r.ok) throw new Error("no attack");
+    expect(D({}) / (r.main.perHit.expected * r.main.hitRate)).toBeCloseTo(1, 2);
+  });
+  it("without a limit it takes the scroll that adds most damage per slot: GFA, not crit", () => {
+    const p = dmg();
+    expect(ids(p)).toEqual(new Set([11, 21]));
+    expect(p.best).toBe(p.levels.length - 1);
+    // the average over luck is close to the damage of the average stats: 2 × 1.2 W.ATK, 6 × 1.2 DEX
+    expect(p.damage!.now + p.levels[p.best]!.chance * p.damage!.span).toBeCloseTo(D({ incWAT: 2.4, incDEX: 7.2 }), -1);
+  });
+  it("more budget never hits softer, and each budget is used and kept", () => {
+    let last = 0;
+    for (const budget of [150_000, 500_000, 1_500_000, 3_000_000, 6_000_000, 20_000_000]) {
+      const l = dmg({ budget }).levels[dmg({ budget }).best]!;
+      expect(l.cost.max).toBeLessThanOrEqual(budget);
+      expect(l.chance).toBeGreaterThanOrEqual(last - 0.01);
+      last = l.chance;
+    }
+  });
+  it("best value stops earlier than no limit", () => {
+    const p = dmg({ spend: "worth" });
+    expect(p.best).toBe(p.worth);
+    expect(p.levels[p.best]!.cost.mean).toBeLessThan(dmg().levels.at(-1)!.cost.mean / 2);
+  });
+  it("a scroll chosen by hand goes on every slot, for either goal", () => {
+    for (const objective of ["damage", "kill"] as const) {
+      const p = dmg({ objective, goal: objective === "damage" ? 2 : 0.99, casts: 2, items: [{ ...G, options: [GFA], must: true }, O] });
+      for (const l of p.levels) expect(l.usage.find((u) => u.id === 11)!.mean).toBeCloseTo(2, 6);
+      expect(p.best).toBeGreaterThanOrEqual(0);
+    }
   });
 });

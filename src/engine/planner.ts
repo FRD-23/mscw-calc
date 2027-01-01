@@ -1,6 +1,7 @@
 // Scroll planner: with these slots, how much faster can this build kill?
 //
-// The goal is the chance to kill the monster within N casts *after* scrolling,
+// Two goals. "damage": the most damage per hit, whatever the monster's HP. "kill":
+// the chance to kill the monster within N casts *after* scrolling,
 // averaged over how the scrolls turn out. It never collapses to zero the way
 // "chance to reach an exact number of W.ATK" does, partial progress counts, and
 // crit scrolls get their fair value.
@@ -18,7 +19,7 @@
 // 4. knee(): the point after which each further percent gets much dearer.
 // Chaos-type scrolls (can destroy the item) are left out by the caller.
 
-import { hitModel, type AttackSpec } from "./attack";
+import { hitModel, type AttackSpec, type HitModel } from "./attack";
 import { castsAtConfidence, damageQuantile, killChance, killChanceByScale } from "./killchance";
 import { LEVEL_CAP, levelUp } from "./leveling";
 import type { CharacterInput, MonsterInput, Ruleset, StatName } from "./types";
@@ -83,6 +84,26 @@ export function axisWeights(char: CharacterInput, monster: MonsterInput, rs: Rul
   return out;
 }
 
+/** Damage of an average hit, crits and misses included (truncation and the damage cap left out). */
+export function meanHit(m: HitModel): number {
+  const base = m.parts.reduce((s, x) => s + x.p * (x.base + (x.a + x.b) / 2), 0);
+  return m.hitRate * m.mod * base * (1 + m.critRate * (m.critHit - 1));
+}
+
+/** Like axisWeights, but comparing what each stat adds to an average hit. */
+export function damageWeights(char: CharacterInput, monster: MonsterInput, rs: Ruleset, spec: AttackSpec, steps: Weights): Weights {
+  const axis = axisOf(spec);
+  const out: Weights = { [axis]: 1 };
+  const m = hitModel(char, monster, rs, spec);
+  const now = m ? meanHit(m) : 0;
+  if (!(now > 0)) return out;
+  for (const [k, s] of Object.entries(steps) as Array<[GainKey, number]>) {
+    const x = k === axis || !(s > 0) ? null : hitModel(applyGain(char, k, s), monster, rs, spec);
+    if (x) out[k] = Math.max(0, ((meanHit(x) / now - 1) * axisTotal(char, axis)) / s);
+  }
+  return out;
+}
+
 /** Attack points a scroll adds on success, under these weights. */
 export function gainEq(gain: Record<string, number>, weights: Weights): number {
   let s = 0;
@@ -99,7 +120,12 @@ export interface PlanOption {
   price: number; // meso per scroll
   gain: Record<string, number>; // stats on success
 }
-export interface PlanItem { key: string; slots: number; options: PlanOption[] }
+export interface PlanItem {
+  key: string;
+  slots: number;
+  options: PlanOption[];
+  must?: boolean; // the reader chose the scroll: use it on every slot
+}
 
 export interface PlanInput {
   char: CharacterInput;
@@ -109,6 +135,8 @@ export interface PlanInput {
   goal: number; // wanted chance to kill within `casts`, 0..1
   items: PlanItem[];
   budget: number | null; // never spend more than this
+  objective?: "kill" | "damage"; // default "kill"; for "damage" every chance below is a share of the most damage the slots could add
+  spend?: "worth" | "most"; // when the goal is out of reach: stop where it gets dear (default), or go as far as scrolls and budget allow
   onlyIfReachable?: boolean; // stop early when not even perfect luck reaches the goal
 }
 
@@ -143,7 +171,9 @@ export interface ScrollPlan {
   levels: PlanLevel[]; // cheapest first, each better than the ones before
   goalAt: number; // index of the cheapest level that reaches the goal; -1 = none does, or no level is needed
   best: number; // index of the level to follow; -1 = nothing worth buying (or affordable)
+  worth: number; // index of the level after which each further bit gets much dearer
   capped: boolean; // the budget, not the goal, decided `best`
+  damage: { now: number; span: number } | null; // objective "damage": average hit now, and what a level of 1 would add
 }
 
 const LEVELS = 240;
@@ -173,7 +203,7 @@ function solve(cp: Compiled, order: number[], lambda: number): Policy {
       let bp = P[l]!;
       let bc = C[l]!;
       let ba = -1;
-      let bv = bc - lambda * bp;
+      let bv = it.must ? Infinity : bc - lambda * bp;
       for (let j = 0; j < it.options.length; j++) {
         const o = it.options[j]!;
         const lj = Math.min(LEVELS, l + it.units[j]!);
@@ -214,12 +244,13 @@ function solveBudget(cp: Compiled, order: number[], budget: number): (want?: num
       for (let b = 0; b < B1; b++) {
         let bp = P[l * B1 + b]!;
         let ba = -1;
+        let forced = it.must;
         for (let j = 0; j < it.options.length; j++) {
           const left = b - cu[j]!;
           if (left < 0) continue;
           const o = it.options[j]!;
           const p = o.p * P[Math.min(LEVELS, l + it.units[j]!) * B1 + left]! + (1 - o.p) * P[l * B1 + left]!;
-          if (p > bp + 1e-6) { bp = p; ba = j; } // a millionth of a chance is not worth meso
+          if (forced || p > bp + 1e-6) { bp = p; ba = j; forced = false; } // a millionth of a chance is not worth meso
         }
         nP[l * B1 + b] = bp;
         act[(k * W + l) * B1 + b] = ba;
@@ -395,17 +426,22 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
   const axis = axisOf(spec);
   const items = input.items.map((it) => ({ ...it, slots: Math.max(0, Math.min(20, Math.floor(it.slots))) })).filter((it) => it.slots > 0);
   const memo = new Map<string, number>();
+  const damage = input.objective === "damage";
+  const d0 = meanHit(m0);
+  let span = 1; // set below, once the strongest outcome is known
+  const value = (m: HitModel): number => (damage ? (meanHit(m) - d0) / span : killChance(m, hp, casts));
   const exact = (gains: Record<string, number>): number => {
     const key = Object.entries(gains).sort(([a], [b]) => (a < b ? -1 : 1)).join();
     let p = memo.get(key);
     if (p === undefined) {
       const m = hitModel(applyGains(char, gains), monster, rs, spec);
-      memo.set(key, p = m ? killChance(m, hp, casts) : 0);
+      memo.set(key, p = m ? value(m) : 0);
     }
     return p;
   };
   const now = exact({});
-  const plan: ScrollPlan = { casts, now, ceiling: now, weights: { [axis]: 1 }, axis, levels: [], goalAt: -1, best: -1, capped: false };
+  const plan: ScrollPlan = { casts, now, ceiling: now, weights: { [axis]: 1 }, axis, levels: [], goalAt: -1, best: -1, worth: -1, capped: false, damage: null };
+  const forced = items.some((it) => it.must);
 
   // How much of each stat the slots could add on average: the scale at which stats are compared.
   const steps: Weights = {};
@@ -418,22 +454,24 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
   // Everything in attack points along one axis, exact around `anchor` (stats a plan ends up adding).
   const compile = (anchor: Record<string, number>): { cp: Compiled; weights: Weights; anchor: Record<string, number> } | null => {
     const there = applyGains(char, anchor);
-    const weights = axisWeights(there, monster, rs, spec, casts, steps);
-    const kept = items.map((it) => ({ ...it, options: it.options.filter((o) => o.p > 0 && o.price >= 0 && gainEq(o.gain, weights) > 1e-6) })).filter((it) => it.options.length);
+    const weights = damage ? damageWeights(there, monster, rs, spec, steps) : axisWeights(there, monster, rs, spec, casts, steps);
+    const kept = items.map((it) => ({ ...it, options: it.options.filter((o) => o.p > 0 && o.price >= 0 && (it.must || gainEq(o.gain, weights) > 1e-6)) })).filter((it) => it.options.length);
     if (!kept.length) return null;
     const eq = kept.map((it) => it.options.map((o) => gainEq(o.gain, weights)));
     const maxEq = kept.reduce((s, it, i) => s + it.slots * Math.max(...eq[i]!), 0);
-    const byScale = killChanceByScale(hitModel(there, monster, rs, spec)!, hp, casts); // damage is proportional to the axis
+    const model = hitModel(there, monster, rs, spec)!;
+    const hit = meanHit(model);
+    const byScale = damage ? (k: number) => (hit * k - d0) / span : killChanceByScale(model, hp, casts); // damage is proportional to the axis
     const total = axisTotal(there, axis);
     const from = gainEq(anchor, weights);
     const chance = (x: number) => byScale((total + x - from) / total);
     const u = maxEq / LEVELS;
     return {
       weights, anchor,
-      cp: { u, f: Float64Array.from({ length: LEVELS + 1 }, (_, l) => chance(l * u)), items: kept.map((it, i) => ({ ...it, eq: eq[i]!, units: eq[i]!.map((x) => Math.max(1, Math.round(x / u))) })) },
+      cp: { u, f: Float64Array.from({ length: LEVELS + 1 }, (_, l) => chance(l * u)), items: kept.map((it, i) => ({ ...it, eq: eq[i]!, units: eq[i]!.map((x) => (x > 1e-6 ? Math.max(1, Math.round(x / u)) : 0)) })) },
     };
   };
-  const first = compile({});
+  let first = compile({});
   if (!first) return plan;
 
   // If every scroll worked: the strongest scroll in every slot.
@@ -442,6 +480,13 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
     const o = it.options[it.eq.indexOf(Math.max(...it.eq))]!;
     for (const [k, v] of Object.entries(o.gain)) top[k] = (top[k] ?? 0) + v * it.slots;
   });
+  if (damage) {
+    const best = hitModel(applyGains(char, top), monster, rs, spec);
+    span = best ? meanHit(best) - d0 : 0;
+    if (!(span > 1e-9)) return plan;
+    plan.damage = { now: d0, span };
+    first = compile({})!;
+  }
   plan.ceiling = Math.max(now, exact(top));
   plan.weights = first.weights;
   if (now >= 0.9995 || (input.onlyIfReachable && plan.ceiling < goal)) return plan;
@@ -479,7 +524,9 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
   }
   const pareto = (all: PlanLevel[]): PlanLevel[] => {
     let top_ = now;
-    return [...all].sort((a, b) => a.cost.mean - b.cost.mean || b.chance - a.chance).filter((x) => x.cost.mean > 0 && x.chance > top_ + 0.002 && (top_ = x.chance, true));
+    let any = false;
+    return [...all].sort((a, b) => a.cost.mean - b.cost.mean || b.chance - a.chance)
+      .filter((x) => x.cost.mean > 0 && (x.chance > top_ + 0.002 || (forced && !any)) && (top_ = Math.max(top_, x.chance), any = true));
   };
   let levels = pareto(pool);
   if (!levels.length) return plan;
@@ -496,9 +543,9 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
       break;
     }
   }
-  const bend = (all: PlanLevel[]) => knee(all.map((x) => ({ cost: x.cost.mean, chance: x.chance })), now);
-  // Follow the cheapest level that reaches the goal, else stop where each further percent gets dear.
-  let pick = levels[reached(levels) >= 0 ? reached(levels) : bend(levels)]!;
+  const bend = (all: PlanLevel[]) => (all.length ? Math.max(0, knee(all.map((x) => ({ cost: x.cost.mean, chance: x.chance })), now)) : -1);
+  // Follow the cheapest level that reaches the goal; else go all the way, or stop where each further percent gets dear.
+  let pick = levels[reached(levels) >= 0 ? reached(levels) : input.spend === "most" ? levels.length - 1 : bend(levels)]!;
   if (budget !== null && budget > 0 && now < goal && pick.cost.p90 > budget) {
     plan.capped = true;
     const affordable = levels.filter((x) => x.cost.max <= budget).at(-1);
@@ -506,11 +553,13 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
     const best = tries.sort((a, b) => b.chance - a.chance)[0];
     if (best && best !== affordable) levels = pareto(levels.concat(best));
     pick = best ?? pick;
-    if (!best) { plan.levels = spread(levels, (x) => x.chance, [reached(levels), bend(levels)]); plan.goalAt = reached(plan.levels); return plan; }
+    if (!best) { plan.levels = spread(levels, (x) => x.chance, [reached(levels), bend(levels)]); plan.goalAt = reached(plan.levels); plan.worth = bend(plan.levels); return plan; }
     // A cheaper-on-average plan can hide it, but only this one is sure to stay within the budget.
     if (!levels.includes(pick)) levels = pareto(levels.filter((x) => x.cost.mean > pick.cost.mean || x.chance < pick.chance - 0.003).concat(pick));
   }
+  const worth = levels[bend(levels)]!;
   plan.levels = spread(levels, (x) => x.chance, [levels.indexOf(pick), reached(levels), bend(levels)]);
+  plan.worth = plan.levels.indexOf(worth);
   plan.goalAt = reached(plan.levels);
   plan.best = plan.levels.indexOf(pick);
   plan.weights = compile(pick.gains)?.weights ?? plan.weights;
@@ -544,8 +593,8 @@ export function planReport({ input }: PlanJob, rs: Ruleset): PlanReport | null {
   const rows: PlanReport["rows"] = [];
   for (let n = casts - step; rows.length < 6; n += step) {
     if (n < 1) continue;
-    const now = n === casts ? plan.now : killChance(m, hp, n);
-    rows.push({ casts: n, now, after: plan.levels.map((l) => (n === casts ? l.chance : chanceAfter(l, char, monster, rs, spec, n))) });
+    const now = killChance(m, hp, n);
+    rows.push({ casts: n, now, after: plan.levels.map((l) => (n === casts && input.objective !== "damage" ? l.chance : chanceAfter(l, char, monster, rs, spec, n))) });
     if (n > casts && now >= 0.99) break;
   }
   return { plan, rows, casts90Now };
@@ -594,7 +643,7 @@ export function needReport({ input, fresh, main }: NeedJob, rs: Ruleset): NeedRe
   const counts = reach <= 5 ? Array.from({ length: reach }, (_, i) => i + 1) : [1, Math.ceil(reach / 2), reach - 1, reach];
   if (input.casts > 0) counts.push(input.casts);
   const scrolls = (casts: number, items: PlanItem[], now: number) => {
-    const p = planScrolls({ ...input, items, casts, budget: null, onlyIfReachable: true }, rs)!;
+    const p = planScrolls({ ...input, items, casts, budget: null, objective: "kill", spend: "worth", onlyIfReachable: true }, rs)!;
     const at = p.levels[p.goalAt];
     const luck = !p.levels.length && p.ceiling > now;
     return { cost: at ? at.cost.mean : null, top: luck ? p.ceiling : Math.max(now, ...p.levels.map((l) => l.chance)), luck };
