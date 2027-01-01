@@ -234,15 +234,13 @@ describe("planner", () => {
   });
 
   it("the report picks a number of casts by itself and shows the counts around it", () => {
-    const r = planReport({ input: ask({ casts: 0 }), boosts: [{ id: 1, attackPower: 10, matk: 0 }] }, rs)!;
+    const r = planReport({ input: ask({ casts: 0 }) }, rs)!;
     expect(r.casts90Now).toBe(4);
     expect(r.plan.casts).toBe(3);
     const row = r.rows.find((x) => x.casts === 3)!;
     expect(row.now).toBe(r.plan.now);
     expect(row.after).toEqual(r.plan.levels.map((l) => l.chance));
     expect(r.rows.map((x) => x.casts)[0]).toBe(2);
-    expect(r.boosts[0]!.now).toBeGreaterThan(r.plan.now);
-    expect(r.boosts[0]!.after).toBeGreaterThan(r.boosts[0]!.now);
   });
 });
 

@@ -4,14 +4,14 @@
 // meso would buy. The search runs in a worker (planner-worker.ts).
 
 import {
-  averagePrice, displayAttackRange, GAIN_KEYS, gainEq, getRuleset, hitModel, killChance, MARKET_ID, relevantScrolls, sourceDate, STALE_DAYS, WEAPON_SCROLL_SLOT, weekTrend,
+  autoCasts, averagePrice, castsAtConfidence, computeAttack, displayAttackRange, GAIN_KEYS, gainEq, getRuleset, hitModel, killChance, MARKET_ID, relevantScrolls, sourceDate, STALE_DAYS, WEAPON_SCROLL_SLOT, weekTrend,
   type CharacterInput, type GainKey, type NeedJob, type NeedReport, type NeedRow, type PlanItem, type PlanJob, type PlanLevel, type PlanReport,
 } from "../engine";
-import { buffSkillDefs, skillBuffAt } from "../buffs";
+import { buffSkillDefs } from "../buffs";
 import { mainStat } from "../classes";
 import { specialMonsterIds, type GameData, type ScrollData } from "../data";
 import { tr } from "../i18n";
-import { buildReady, currentJob, currentMonster, currentSkill, currentSpec, missingFields, monsterFacts, monsterOptions, setState, state, toCharacter, toMonster } from "./calc";
+import { buffControls, buffTag, buildReady, currentJob, currentMonster, currentSkill, currentSpec, missingFields, monsterFacts, monsterOptions, setState, state, toCharacter, toMonster, wireBuffs } from "./calc";
 import { $, compact, esc, iconOf, meso, n0, n1, prob, shortDate, storage, timeAgo } from "./dom";
 import { on, paint, rerenderSoon } from "./paint";
 import { answer, type Answer, type Work, type WorkerJob, type WorkerReply } from "./planner-worker";
@@ -173,17 +173,11 @@ function question(data: GameData): { job: PlanJob; needs: NeedJob; rest: Pick<Co
     slots += plan.slots[k];
     items.push({ key: k, slots: plan.slots[k], options });
   }
-  // One potion and one party skill that are not switched on yet, to show what they do next to the plan.
-  const value = (x: { pad: number; mad: number }) => (magic ? x.mad : x.pad);
-  const boost = (id: number, x: { pad: number; mad: number }) => ({ id, attackPower: magic ? 0 : x.pad, matk: magic ? x.mad : 0 });
-  const potion = state.items?.length ? undefined : data.buffItems.filter((x) => !x.event && value(x) > 0).sort((a, b) => value(b) - value(a))[0];
-  const party = buffSkillDefs(data.skills, currentJob().line).find((d) => !state.buffs?.[d.key] && value(skillBuffAt(d.skill, 99)) > 0);
   const input = { char, monster, spec, casts: plan.casts ?? 0, goal: plan.conf, items, budget: plan.budget };
   return {
     needs: { input, fresh, main: magic ? "INT" : mainStat(currentJob()) },
     job: {
       input,
-      boosts: [...(potion ? [boost(potion.id, potion)] : []), ...(party ? [boost(party.skill.id, skillBuffAt(party.skill, 99))] : [])],
     },
     rest: { scrolls, missingPrice: [...missing], slots, priced: items.reduce((s, it) => s + it.options.length, 0) },
   };
@@ -218,8 +212,8 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
   }
   const skill = currentSkill(data);
   if (!root.querySelector("#pl-form")) {
-    root.innerHTML = `<div class="layout"><aside class="card" id="pl-form"></aside><div class="stack" id="pl-results">${
-      targetCard(data, `<output class="hint" style="display:block;margin-top:12px">${tr("Đang tính kế hoạch…", "Working out the plan…")}</output>`)}</div></div>`;
+    root.innerHTML = `<div class="layout"><aside class="card" id="pl-form"></aside><div class="stack"><div class="card" id="pl-buffs"></div><div class="stack" id="pl-results">${
+      targetCard(data, `<output class="hint" style="display:block;margin-top:12px">${tr("Đang tính kế hoạch…", "Working out the plan…")}</output>`)}</div></div></div>`;
   }
   const form = $("#pl-form", root);
   form.setAttribute("aria-label", tr("Mục tiêu và slot", "Goal and slots"));
@@ -242,6 +236,7 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
         <div class="row cols-2">
           ${SLOT_KEYS.map((k) => `<label class="field"><span>${esc(slotLabel(k))}</span><input type="number" inputmode="numeric" min="0" max="15" data-slot="${k}" value="${plan.slots[k]}"><span class="help">${tr(`thường có ${SLOT_MAX[k]}`, `usually ${SLOT_MAX[k]}`)}</span></label>`).join("")}
         </div>
+        ${!plan.slots.weapon && WEAPON_SCROLL_SLOT[toCharacter(data).weapon] ? `<p class="hint">${tr("Vũ khí còn slot thì nhập vào: sớ vũ khí thường rẻ hơn sớ găng nhiều cho mỗi điểm tấn công.", "If the weapon has slots left, enter them: weapon scrolls usually cost far less than glove scrolls per attack point.")}</p>` : ""}
         <p class="hint">${tr("Sớ trượt vẫn mất slot. Sớ Chaos (có thể nổ đồ) không được đưa vào kế hoạch.", "A failed scroll still uses the slot. Chaos scrolls (can destroy the item) are left out of plans.")}</p>
       </div>
       <div class="form-group">
@@ -256,6 +251,11 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
         <p class="hint">${tr("Flint (Henesys) và Ben (Kerning) bán bản không giao dịch được của sớ Lesser găng, áo overall, bông tai crit dmg, cần đủ hạng công dân. Giá mặc định 40k–100k (nguồn lệch nhau), sửa ở bảng giá.", "Flint (Henesys) and Ben (Kerning) sell untradeable copies of the Lesser glove, overall and earring crit-damage scrolls to players with enough citizenship rank. Default 40k–100k (sources disagree); edit in the price table.")}</p>
       </div>
 `);
+
+  const buffs = $("#pl-buffs", root);
+  paint(buffs, buffsCard(data));
+  wireBuffs(buffs, data);
+  on(buffs.querySelector("#pl-buffs-off"), "click", () => setState({ buffs: {}, items: [] }));
 
   // ---- inputs
   on($("#pl-mob", form), "change", (e) => setState({ monsterId: Number((e.target as HTMLSelectElement).value) }));
@@ -352,7 +352,6 @@ function renderResults(out: HTMLElement, data: GameData, v: Computed): void {
     + needsCard(data, v, key)
     + (level ? planCard(v, level) : "")
     + levelsCard(v, index)
-    + boostsCard(data, v, index)
     + pricesCard(v, axis)
     + notesCard(v, axis));
   wire(out, key);
@@ -539,24 +538,39 @@ function needsCard(data: GameData, v: Computed, key: string): string {
     </div>`;
 }
 
-/** Potions and party buffs cost next to nothing, so show them beside the scrolls. */
-function boostsCard(data: GameData, v: Computed, index: number): string {
-  const tips: string[] = [];
-  if (!plan.slots.weapon && WEAPON_SCROLL_SLOT[toCharacter(data).weapon]) tips.push(tr("Bạn để 0 slot vũ khí. Nếu vũ khí còn slot, nhập vào: sớ vũ khí thường rẻ hơn sớ găng nhiều cho mỗi điểm tấn công.", "Weapon slots are set to 0. If the weapon has slots left, enter them: weapon scrolls usually cost far less than glove scrolls per attack point."));
-  const rows = v.boosts.flatMap((b) => {
-    const item = data.buffItems.find((x) => x.id === b.id);
-    const skill = data.skills.find((x) => x.id === b.id);
-    const rec = item ?? skill;
-    return rec ? [`<tr><td class="name"><span class="namecell">${iconOf(rec, 24)}${esc(rec.name)}${skill ? ` <span class="muted small">${tr("max cấp", "max level")}</span>` : ""}</span></td><td class="num">${prob(b.now)}</td>${index >= 0 && index === v.plan.best ? `<td class="num"><b>${prob(b.after)}</b></td>` : ""}</tr>`] : [];
-  });
-  if (!rows.length && !tips.length) return "";
+/** Party buffs and potions, switchable right here, with what the ones that are on change. */
+function buffsCard(data: GameData): string {
+  const magic = currentSpec(data).skill?.kind === "magic";
+  const rs = getRuleset(state.ruleset);
+  const monster = toMonster(currentMonster(data));
+  const spec = currentSpec(data);
+  const hp = Math.max(1, monster.hp);
+  const at = (buffsOn: boolean) => {
+    const c = toCharacter(data, buffsOn);
+    const m = hitModel(c, monster, rs, spec);
+    const r = computeAttack(c, monster, rs, spec);
+    return m && r.ok ? { m, dmg: r.main.perHit.expected, c90: castsAtConfidence(m, hp, 0.9) } : null;
+  };
+  const off = at(false);
+  const on = at(true);
+  const { html } = buffControls(data, magic);
+  const names = [
+    ...buffSkillDefs(data.skills, currentJob().line).filter((d) => state.buffs?.[d.key]).map((d) => `${d.skill.name} lv ${state.buffs[d.key]}`),
+    ...data.buffItems.filter((x) => state.items?.includes(x.id)).map((x) => x.name),
+  ];
+  let effect = "";
+  if (off && on) {
+    const n = plan.casts ?? (Number.isFinite(off.c90) ? autoCasts(off.c90) : 1);
+    const casts = (x: number) => (Number.isFinite(x) ? castWord(x) : tr("không trúng", "no hits"));
+    const cell = (label: string, a: string, b: string) => `<div><span>${label}</span><b>${names.length && a !== b ? `<i>${a}</i> → ${b}` : b}</b></div>`;
+    effect = `<div class="buff-now" aria-live="polite">${cell(tr("Damage mỗi hit", "Damage per hit"), n0(off.dmg), n0(on.dmg))}${cell(tr("Hạ 9/10 con", "Kills 9 in 10"), casts(off.c90), casts(on.c90))}${cell(tr(`Hạ trong ${castWord(n)}`, `Within ${castWord(n)}`), prob(killChance(off.m, hp, n)), prob(killChance(on.m, hp, n)))}</div>`;
+  }
   return `
-    <div class="card">
-      <div class="card-head"><div><h2>${tr("Ngoài sớ", "Besides scrolls")}</h2>
-        <p class="desc">${tr(`Tỉ lệ quái chết trong ${castWord(v.plan.casts)} khi có thêm buff (chưa tính vào các bảng trên).`, `Share of kills within ${castWord(v.plan.casts)} with a buff added (not in the tables above).`)}</p></div></div>
-      ${rows.length ? `<div class="table-wrap"><table class="dt compact"><thead><tr><th scope="col">Buff</th><th scope="col" class="num">${tr("Chưa ép", "Before")}</th>${index >= 0 && index === v.plan.best ? `<th scope="col" class="num">${tr("Ép xong", "After")}</th>` : ""}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : ""}
-      ${tips.map((t) => `<p class="hint" style="margin-top:10px">${t}</p>`).join("")}
-    </div>`;
+      <div class="card-head"><div><h2>${tr("Buff và thuốc", "Buffs and potions")} ${buffTag(data, magic)}</h2>
+        <p class="desc">${names.length ? `${tr("Đang bật", "On")}: <b>${names.map(esc).join(", ")}</b>.` : tr("Chưa bật gì. Bấm để bật, mọi số bên dưới tính lại theo.", "Nothing on. Tap to switch on; every number below follows.")}</p></div>
+        ${names.length ? `<div class="actions"><button type="button" class="btn small" id="pl-buffs-off">${tr("Tắt hết", "All off")}</button></div>` : ""}</div>
+      ${effect}${html}
+      <p class="hint">${tr("Thuốc chỉ 1 loại có hiệu lực, chọn loại khác sẽ thay loại cũ. Dùng chung với tab Tính damage.", "Only one potion works at a time; another one replaces it. Shared with the Damage tab.")}</p>`;
 }
 
 /** NPC copies of a scroll may lack a local icon: borrow the tradeable twin's. */

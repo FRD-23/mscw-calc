@@ -410,18 +410,15 @@ function renderOnboarding(el: HTMLElement, data: GameData): void {
     </div>`);
 }
 
-function buffGroup(data: GameData, magic: boolean): string {
+/** Switches for party skills and attack potions; the Damage tab and the scroll planner show the same ones. */
+export function buffControls(data: GameData, magic: boolean): { html: string; items: number } {
   const defs = buffSkillDefs(data.skills, currentJob().line).filter((d) => d.skill.levels.some((l) => (magic ? l.indieMad : l.indiePad) ?? 0));
   const val = (x: { pad: number; mad: number }) => (magic ? x.mad : x.pad);
   // everyday potions first (cheapest first), event food after
   const items = data.buffItems.filter((x) => val(x) > 0).sort((a, b) => Number(a.event) - Number(b.event) || val(a) - val(b));
-  const tot = currentBuffs(data);
   const axis = magic ? "M.ATK" : "Attack Power";
-  const total = magic ? tot.mad : tot.pad;
   const mins = (sec: number | null) => (sec ? (sec >= 3600 ? tr(`${sec / 3600} giờ`, `${sec / 3600} h`) : tr(`${Math.round(sec / 60)} phút`, `${Math.round(sec / 60)} min`)) : "");
-  return `
-        <div class="form-group">
-          <div class="eyebrow">${tr("Buff và thuốc", "Buffs and potions")} ${total ? `<span class="tag brand">+${total} ${axis}</span>` : ""}</div>
+  const html = `
           ${defs.length ? `<div class="buffs">${defs.map((d) => {
             const lv = state.buffs?.[d.key] ?? 0;
             const on = lv > 0;
@@ -437,16 +434,32 @@ function buffGroup(data: GameData, magic: boolean): string {
             const on = (state.items ?? []).includes(x.id);
             const tip = `${x.name} · +${magic ? x.mad : x.pad} ${axis}${x.timeSec ? ` · ${mins(x.timeSec)}` : ""}${x.acc < 0 ? ` · ${tr("chính xác", "accuracy")} ${x.acc}` : ""}${x.stacks ? ` · ${tr("cộng dồn với thuốc khác", "stacks with other potions")}` : ""}${x.event ? ` · ${tr("đồ sự kiện", "event item")}` : ""}`;
             return `<button type="button" class="item-chip${x.event ? " event" : ""}" data-item="${x.id}" aria-pressed="${on}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${iconOf(x, 28)}<span>+${magic ? x.mad : x.pad}</span></button>`;
-          }).join("")}</div>` : ""}
+          }).join("")}</div>` : ""}`;
+  return { html, items: items.length };
+}
+
+/** "+40 Attack Power", or nothing while no buff is on. */
+export function buffTag(data: GameData, magic: boolean): string {
+  const tot = currentBuffs(data);
+  const total = magic ? tot.mad : tot.pad;
+  return total ? `<span class="tag brand">+${total} ${magic ? "M.ATK" : "Attack Power"}</span>` : "";
+}
+
+function buffGroup(data: GameData, magic: boolean): string {
+  const axis = magic ? "M.ATK" : "Attack Power";
+  const { html, items } = buffControls(data, magic);
+  return `
+        <div class="form-group">
+          <div class="eyebrow">${tr("Buff và thuốc", "Buffs and potions")} ${buffTag(data, magic)}</div>${html}
           <p class="hint">${magic
             ? tr("Classic World hiện có tới nghề 2: buff tăng M.ATK cho party chỉ có Meditation (F/P, I/L Wizard).", "Classic World currently goes up to 2nd job: the only party buff that adds M.ATK is Meditation (F/P and I/L Wizard).")
             : tr("Buff và thuốc cộng <b>Attack Power</b>, khác W.ATK: theo NiaDB, +1 Attack Power ≈ +2 chỉ số phụ, nên Rage +40 ≈ +80 chỉ số phụ, yếu hơn +40 W.ATK nhiều. Classic World hiện có tới nghề 2: buff party tăng Attack Power chỉ có Rage (Fighter).", "Buffs and potions add <b>Attack Power</b>, not W.ATK: per NiaDB, +1 Attack Power ≈ +2 secondary stat, so Rage +40 ≈ +80 secondary stat, far less than +40 W.ATK. Classic World currently goes up to 2nd job: the only party buff adding Attack Power is Rage (Fighter).")}
-            ${tr(`Thuốc: đủ ${items.length} món tăng ${axis} có trong dữ liệu game, gồm cả đồ sự kiện.`, `Potions: all ${items.length} items in the game data that add ${axis}, event ones included.`)}</p>
+            ${tr(`Thuốc: đủ ${items} món tăng ${axis} có trong dữ liệu game, gồm cả đồ sự kiện.`, `Potions: all ${items} items in the game data that add ${axis}, event ones included.`)}</p>
           <p class="hint">${tr("Buff skill cộng dồn với thuốc. Thuốc thì chỉ 1 loại có hiệu lực: chọn loại khác sẽ thay loại cũ (trừ loại ghi “cộng dồn”). Viền đứt: đồ sự kiện. Nếu lúc đọc bảng nhân vật bạn đang có buff, số trong bảng đã gồm buff đó, đừng bật lại ở đây.", "Skill buffs stack with potions. Only one potion works at a time: picking another replaces it (except ones marked “stacks”). Dashed border: event item. If a buff was on when you read the stat window, the window already includes it, so don't turn it on here too.")}</p>
         </div>`;
 }
 
-function wireBuffs(root: HTMLElement, data: GameData): void {
+export function wireBuffs(root: HTMLElement, data: GameData): void {
   root.querySelectorAll<HTMLInputElement>("input[data-buff]").forEach((cb) => on(cb, "change", () => {
     const key = cb.dataset.buff!;
     const lvInput = root.querySelector<HTMLInputElement>(`input[data-buff-lv="${key}"]`);

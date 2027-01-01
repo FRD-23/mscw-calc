@@ -521,23 +521,24 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
 
 export interface PlanJob {
   input: PlanInput; // casts 0 = automatic: one fewer than what kills 9 in 10 now (a tenth fewer for tough monsters)
-  boosts: Array<{ id: number; attackPower: number; matk: number }>; // potions and party buffs to show next to the plan
 }
 
 export interface PlanReport {
   plan: ScrollPlan;
   casts90Now: number; // casts that kill 9 in 10 now
   rows: Array<{ casts: number; now: number; after: number[] }>; // `after`: one number per level
-  boosts: Array<{ id: number; now: number; after: number }>; // with the buff, before and after the recommended level
 }
 
-export function planReport({ input, boosts }: PlanJob, rs: Ruleset): PlanReport | null {
+/** The count to aim for when the reader names none: one fewer than today, a tenth fewer for tough monsters. */
+export const autoCasts = (casts90Now: number): number => Math.max(1, Math.min(casts90Now - 1, Math.floor(casts90Now * 0.9)));
+
+export function planReport({ input }: PlanJob, rs: Ruleset): PlanReport | null {
   const { char, monster, spec } = input;
   const hp = Math.max(1, monster.hp);
   const m = hitModel(char, monster, rs, spec);
   if (!m || m.hitRate <= 0) return null;
   const casts90Now = castsAtConfidence(m, hp, 0.9);
-  const casts = input.casts > 0 ? input.casts : Math.max(1, Math.min(casts90Now - 1, Math.floor(casts90Now * 0.9)));
+  const casts = input.casts > 0 ? input.casts : autoCasts(casts90Now);
   const plan = planScrolls({ ...input, casts }, rs)!;
   const step = Math.max(1, Math.round(casts * 0.03));
   const rows: PlanReport["rows"] = [];
@@ -547,16 +548,7 @@ export function planReport({ input, boosts }: PlanJob, rs: Ruleset): PlanReport 
     rows.push({ casts: n, now, after: plan.levels.map((l) => (n === casts ? l.chance : chanceAfter(l, char, monster, rs, spec, n))) });
     if (n > casts && now >= 0.99) break;
   }
-  const best = plan.levels[plan.best];
-  return {
-    plan, rows, casts90Now,
-    boosts: boosts.map((b) => {
-      const c = { ...char, attackPower: (char.attackPower ?? 0) + b.attackPower, totalMatk: char.totalMatk + b.matk };
-      const x = hitModel(c, monster, rs, spec);
-      const now = x ? killChance(x, hp, casts) : 0;
-      return { id: b.id, now, after: best ? chanceAfter(best, c, monster, rs, spec, casts) : now };
-    }),
-  };
+  return { plan, rows, casts90Now };
 }
 
 // ---- "what would it take to kill in N casts?" --------------------------------

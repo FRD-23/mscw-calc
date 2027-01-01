@@ -87,7 +87,7 @@ describe("misses in the kill chance", () => {
     expect(killChance(m, 100, 50)).toBe(0);
     expect(castsAtConfidence(m, 100, 0.9)).toBe(Infinity);
     expect(killCurve(m, 100).casts).toEqual([]);
-    expect(planReport({ input: { char: c, monster: mob(), spec, casts: 0, goal: 0.9, items: [], budget: null }, boosts: [] }, rs)).toBeNull();
+    expect(planReport({ input: { char: c, monster: mob(), spec, casts: 0, goal: 0.9, items: [], budget: null } }, rs)).toBeNull();
   });
 
   it("average damage per cast counts misses, damage per hit does not", () => {

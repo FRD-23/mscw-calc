@@ -588,3 +588,10 @@ td.maps { min-width: 240px; }
   .trackbar { background: var(--surface-3); color: var(--ink); border: 1px solid var(--line); }
 }
 @media (prefers-color-scheme: dark) and (min-width: 1001px) { .trackbar { border-width: 0 0 1px; } }
+/* ---- buffs in the planner */
+.buff-now { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 12px 0; font-variant-numeric: tabular-nums; }
+.buff-now span { display: block; font-size: .8rem; color: var(--ink-2); }
+.buff-now b { font-size: 1.13rem; }
+.buff-now i { font-style: normal; font-weight: 500; color: var(--ink-3); }
+@media (min-width: 700px) { #pl-buffs .buffs { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); } }
+#pl-buffs .hint { margin-top: 10px; }
