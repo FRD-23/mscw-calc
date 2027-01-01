@@ -1,5 +1,13 @@
 [
   {
+    "id": "xbow-lv64-post-patch",
+    "ruleset": "v3.0.0",
+    "source": "screenshot",
+    "evidence": "In-game character window, 2027-01-01 (lv64 Crossbowman)",
+    "input": { "level": 64, "stats": { "STR": 40, "DEX": 327, "INT": 4, "LUK": 4 }, "totalWatk": 83, "weapon": "crossbow", "masteryLevel": 10 },
+    "expected": { "min": 663, "max": 849 }
+  },
+  {
     "id": "xbow-lv61-post-patch",
     "ruleset": "v3.0.0",
     "source": "screenshot",

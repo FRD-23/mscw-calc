@@ -106,6 +106,11 @@ describe("levels", () => {
     expect(expToNext(100)).toBeNull();
   });
 
+  it("in-game stat window, lv64 Crossbowman: 1,097,046 EXP shows as 73%; Accuracy 131 is 128 plus gear", () => {
+    expect(Math.floor((1097046 / expToNext(64)!) * 100)).toBe(73);
+    expect(baseAccuracy(64, stats({ STR: 40, DEX: 327 }), job(320))).toBe(128);
+  });
+
   it("a level adds 5 AP and accuracy, and closes the gap", () => {
     const c = levelUp(char(), 2, "DEX");
     expect(c.level).toBe(32);
