@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   applyGain, axisWeights, castsAtConfidence, computeAttack, damageQuantile, gainEq, hitModel, killChance, killChanceByScale, killCurve,
-  planReport, planScrolls, RULESET_V3_0_0, sumUniformCdf,
+  levelUp, needReport, planReport, planScrolls, RULESET_V3_0_0, sumUniformCdf,
   type CharacterInput, type HitModel, type MonsterInput, type PlanInput, type PlanItem, type SkillInfo,
 } from "../src/engine";
 
@@ -262,5 +262,46 @@ describe("meso input", () => {
     expect(parseMeso("2,050,000")).toBe(2_050_000);
     expect(parseMeso("2,05m")).toBe(2_050_000);
     expect(parseMeso("abc")).toBeNull();
+  });
+});
+
+describe("needReport: what would N casts take?", () => {
+  const GLOVE: PlanItem = { key: "glove", slots: 5, options: [{ id: 1, name: "60%", p: 0.6, price: 400_000, gain: { incWAT: 2 } }, { id: 2, name: "100%", p: 1, price: 900_000, gain: { incWAT: 1 } }] };
+  const WEAPON: PlanItem = { key: "weapon", slots: 7, options: [{ id: 3, name: "w60%", p: 0.6, price: 150_000, gain: { incWAT: 2, incDEX: 1 } }] };
+  const input: PlanInput = { char: char(), monster: MYEWOOD, spec, casts: 3, goal: 0.9, items: [GLOVE], budget: null };
+  const r = needReport({ input, fresh: [GLOVE, WEAPON], main: "DEX" }, rs)!;
+  const P = (c: CharacterInput, n: number) => killChance(hitModel(c, MYEWOOD, rs, spec)!, MYEWOOD.hp, n);
+
+  it("lists every count from 1 to the one that already works", () => {
+    const reach = castsAtConfidence(hitModel(char(), MYEWOOD, rs, spec)!, MYEWOOD.hp, 0.9);
+    expect(r.rows.map((x) => x.casts)).toEqual(Array.from({ length: reach }, (_, i) => i + 1));
+    expect(r.rows.at(-1)).toMatchObject({ atk: 0, stat: 0, levels: 0, cost: 0 });
+    for (const x of r.rows) expect(x.now).toBeCloseTo(P(char(), x.casts), 9);
+  });
+  it("finds the smallest amount of each stat: one less is not enough", () => {
+    for (const x of r.rows.filter((y) => y.atk !== 0)) {
+      const near = 0.9 - 5e-4;
+      expect(P(char({ totalWatk: 83 + x.atk! }), x.casts)).toBeGreaterThanOrEqual(near);
+      expect(P(char({ totalWatk: 82 + x.atk! }), x.casts)).toBeLessThan(near);
+      expect(P(applyGain(char(), "incDEX", x.stat!), x.casts)).toBeGreaterThanOrEqual(near);
+      expect(P(applyGain(char(), "incDEX", x.stat! - 1), x.casts)).toBeLessThan(near);
+      if (x.levels !== null) {
+        expect(P(levelUp(char(), x.levels, "DEX"), x.casts)).toBeGreaterThanOrEqual(near);
+        expect(P(levelUp(char(), x.levels - 1, "DEX"), x.casts)).toBeLessThan(near);
+      } else expect(P(levelUp(char(), 100 - 61, "DEX"), x.casts)).toBeLessThan(near);
+    }
+  });
+  it("scrolls: same answer as the planner, and free slots never do worse", () => {
+    for (const [items, cost, top] of [[[GLOVE], r.rows[2]!.cost, r.rows[2]!.top], [[GLOVE, WEAPON], r.fresh!.cost, r.fresh!.top]] as const) {
+      const p = planScrolls({ ...input, items: [...items] }, rs)!;
+      if (cost !== null) expect(p.levels[p.goalAt]!.cost.mean).toBeCloseTo(cost, 0);
+      else expect(p.goalAt).toBeLessThan(0);
+      expect(top).toBeGreaterThanOrEqual(r.rows[2]!.now);
+    }
+    expect(r.fresh!.top).toBeGreaterThanOrEqual(r.rows[2]!.top - 0.01);
+  });
+  it("says so when scrolls cannot get there, without claiming a price", () => {
+    expect(r.rows[0]).toMatchObject({ casts: 1, cost: null });
+    expect(r.rows[0]!.top).toBeLessThan(0.9);
   });
 });

@@ -66,8 +66,8 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
     </section>
 
     <div class="features">
-      ${card("calc", anySkill ? iconOf(anySkill, 40) : "", tr("Tính damage", "Damage"), tr("Damage mỗi hit, xác suất hạ trong N lần, quy đổi chỉ số, buff và thuốc.", "Damage per hit, chance to kill in N casts, stat conversions, buffs and potions."))}
-      ${card("planner", scroll ? iconOf(scroll, 40) : "", tr("Kế hoạch sớ", "Scroll planner"), tr("Chọn số lần dùng muốn đạt: web tìm sớ rẻ nhất theo giá chợ và ngân sách.", "Pick a cast target: the page finds the cheapest scrolls at market prices within your budget."))}
+      ${card("calc", anySkill ? iconOf(anySkill, 40) : "", tr("Tính damage", "Damage"), tr("Damage mỗi hit, xác suất hạ trong N lần, so vũ khí cũ với mới, lưu nhiều nhân vật.", "Damage per hit, chance to kill in N casts, old against new weapon, several characters."))}
+      ${card("planner", scroll ? iconOf(scroll, 40) : "", tr("Kế hoạch sớ", "Scroll planner"), tr("Muốn hạ trong 1, 2, 3 lần thì cần thêm bao nhiêu stat và bao nhiêu tiền sớ.", "How many more stats, and how much in scrolls, a kill within 1, 2 or 3 casts takes."))}
       ${card("monsters", mush ? iconOf(mush, 40) : "", tr("Quái", "Monsters"), tr("Lọc theo level, map, nguyên tố; xem số lần hạ và EXP mỗi lần dùng.", "Filter by level, map and element; see casts per kill and EXP per cast."))}
       ${card("formulas", weapon ? iconOf(weapon, 40) : "", tr("Công thức", "Formulas"), tr("Công thức damage, hệ số vũ khí, bảng quy đổi theo nghề.", "Damage formulas, weapon multipliers, conversions by job."))}
       ${card("patches", `<span class="ficon" aria-hidden="true">Δ</span>`, "Patch notes", tr("Những gì đổi trong dữ liệu game qua từng bản.", "What changed in the game data, build by build."))}

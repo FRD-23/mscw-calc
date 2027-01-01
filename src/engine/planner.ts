@@ -20,6 +20,7 @@
 
 import { hitModel, type AttackSpec } from "./attack";
 import { castsAtConfidence, damageQuantile, killChance, killChanceByScale } from "./killchance";
+import { LEVEL_CAP, levelUp } from "./leveling";
 import type { CharacterInput, MonsterInput, Ruleset, StatName } from "./types";
 
 export type GainKey = "incWAT" | "incMAD" | "incSTR" | "incDEX" | "incINT" | "incLUK" | "incCRT" | "incCRD";
@@ -108,6 +109,7 @@ export interface PlanInput {
   goal: number; // wanted chance to kill within `casts`, 0..1
   items: PlanItem[];
   budget: number | null; // never spend more than this
+  onlyIfReachable?: boolean; // stop early when not even perfect luck reaches the goal
 }
 
 export interface Usage {
@@ -442,7 +444,7 @@ export function planScrolls(input: PlanInput, rs: Ruleset, runs = 1200): ScrollP
   });
   plan.ceiling = Math.max(now, exact(top));
   plan.weights = first.weights;
-  if (now >= 0.9995) return plan;
+  if (now >= 0.9995 || (input.onlyIfReachable && plan.ceiling < goal)) return plan;
 
   // Item order barely matters; settle it once at a middling exchange rate.
   let orderKeys: string[] = [];
@@ -555,4 +557,68 @@ export function planReport({ input, boosts }: PlanJob, rs: Ruleset): PlanReport 
       return { id: b.id, now, after: best ? chanceAfter(best, c, monster, rs, spec, casts) : now };
     }),
   };
+}
+
+// ---- "what would it take to kill in N casts?" --------------------------------
+
+export interface NeedJob {
+  input: PlanInput; // casts = the count the reader is looking at
+  fresh: PlanItem[]; // the same gear with every slot still free
+  main: StatName;
+}
+
+export interface NeedRow {
+  casts: number;
+  now: number; // chance now
+  atk: number | null; // more W.ATK (M.ATK for spells) that reaches the goal; 0 = there already, null = beyond 999
+  stat: number | null; // … or more main stat
+  levels: number | null; // … or more levels, 5 AP each into the main stat; null = not by the level cap
+  cost: number | null; // … or scrolls in the slots left: average meso; null = they do not get there
+  top: number; // best average chance those scrolls reach …
+  luck: boolean; // … or, when true, the most they reach even if every scroll works
+}
+
+export interface NeedReport { rows: NeedRow[]; fresh: ({ casts: number } & Pick<NeedRow, "cost" | "top" | "luck">) | null }
+
+/** Smallest x in 0..max with f(x), for a condition that stays true once it is; null if even max fails. */
+function smallest(max: number, f: (x: number) => boolean): number | null {
+  if (f(0)) return 0;
+  if (max < 1 || !f(max)) return null;
+  let lo = 0;
+  let hi = max;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (f(mid)) hi = mid; else lo = mid; }
+  return hi;
+}
+
+export function needReport({ input, fresh, main }: NeedJob, rs: Ruleset): NeedReport | null {
+  const { char, monster, spec, goal } = input;
+  const hp = Math.max(1, monster.hp);
+  const m = hitModel(char, monster, rs, spec);
+  if (!m || m.hitRate <= 0) return null;
+  const axis = axisOf(spec);
+  const mainKey = `inc${main}` as GainKey;
+  const reach = castsAtConfidence(m, hp, goal);
+  // Every count up to the one that already works; for tough monsters 1, the halfway mark and the last steps.
+  const counts = reach <= 5 ? Array.from({ length: reach }, (_, i) => i + 1) : [1, Math.ceil(reach / 2), reach - 1, reach];
+  if (input.casts > 0) counts.push(input.casts);
+  const scrolls = (casts: number, items: PlanItem[], now: number) => {
+    const p = planScrolls({ ...input, items, casts, budget: null, onlyIfReachable: true }, rs)!;
+    const at = p.levels[p.goalAt];
+    const luck = !p.levels.length && p.ceiling > now;
+    return { cost: at ? at.cost.mean : null, top: luck ? p.ceiling : Math.max(now, ...p.levels.map((l) => l.chance)), luck };
+  };
+  const rows = [...new Set(counts)].sort((a, b) => a - b).map((casts): NeedRow => {
+    const ok = (c: CharacterInput) => { const x = hitModel(c, monster, rs, spec); return !!x && killChance(x, hp, casts) >= goal - 5e-4; };
+    const now = killChance(m, hp, casts);
+    if (now >= goal - 5e-4) return { casts, now, atk: 0, stat: 0, levels: 0, cost: 0, top: now, luck: false };
+    return {
+      casts, now,
+      atk: smallest(999, (x) => ok(applyGain(char, axis, x))),
+      stat: smallest(2000, (x) => ok(applyGain(char, mainKey, x))),
+      levels: smallest(LEVEL_CAP - char.level, (x) => ok(levelUp(char, x, main))),
+      ...scrolls(casts, input.items, now),
+    };
+  });
+  const seen = rows.find((r) => r.casts === input.casts);
+  return { rows, fresh: seen && seen.cost !== 0 ? { casts: seen.casts, ...scrolls(seen.casts, fresh, seen.now) } : null };
 }

@@ -8,10 +8,13 @@ import { accuracyRule, attackSkillsFor, findMasterySkill, JOBS, mainSpell, mainS
 import type { Ammo, GameData, Monster, SkillData } from "../data";
 import { tr, tx } from "../i18n";
 import { $, delta, elementTag, esc, iconOf, n0, n1, n2, pct, prob, signed, storage } from "./dom";
+import { addCharacter, characters, removeCharacter, switchCharacter } from "./chars";
 import { levelCard } from "./level";
 import { on, paint } from "./paint";
+import { swapCard, wireSwap } from "./swap";
 
 export interface BuildState {
+  name: string; // optional, the reader's own
   ruleset: string;
   jobId: number;
   weapon: WeaponType;
@@ -30,17 +33,19 @@ export interface BuildState {
   items: number[]; // consumables in use
   ammoId: number; // arrows / throwing stars in use (0 = none picked)
   apLeft: number | null; // AP not spent yet
+  // weapon swap: which weapon is held and which is wanted (0 = the page's suggestion), with their W.ATK after scrolling
+  heldId: number; heldAtk: number | null; wantId: number; wantAtk: number | null;
   acc: number | null; // ACCURACY from the stat window; null = estimated from level and stats, without gear
 }
 
 // Neutral start: no class, no numbers of anyone in particular. Stats start at
 // the game's minimum (4); the rest is typed in from the CHARACTER STAT window.
 const DEFAULT: BuildState = {
-  ruleset: LATEST, jobId: 0, weapon: "sword1h", level: null,
+  name: "", ruleset: LATEST, jobId: 0, weapon: "sword1h", level: null,
   STR: 4, DEX: 4, INT: 4, LUK: 4, watk: null, matk: null, masterySkillLevel: 0,
   critRate: null, critDamage: null, observedMin: null, observedMax: null,
   skillId: 0, skillLevel: 1, meleeAction: "natural", monsterId: 0, targetIndex: 0,
-  buffs: {}, items: [], ammoId: 0, apLeft: null, acc: null,
+  buffs: {}, items: [], ammoId: 0, apLeft: null, acc: null, heldId: 0, heldAtk: null, wantId: 0, wantAtk: null,
 };
 
 const KEY = "mscw-calc.build.v1";
@@ -74,7 +79,7 @@ export function resetStats(data: GameData): void {
   setState({
     level: null, STR: 4, DEX: 4, INT: 4, LUK: 4, watk: null, matk: null, masterySkillLevel: 0,
     critRate: null, critDamage: null, observedMin: null, observedMax: null,
-    ...(jobChosen() ? startingAttack(currentJob(), data) : { skillId: 0, skillLevel: 1 }), buffs: {}, items: [], ammoId: 0, apLeft: null, acc: null,
+    ...(jobChosen() ? startingAttack(currentJob(), data) : { skillId: 0, skillLevel: 1 }), buffs: {}, items: [], ammoId: 0, apLeft: null, acc: null, heldId: 0, heldAtk: null, wantId: 0, wantAtk: null,
   });
 }
 
@@ -98,13 +103,23 @@ let branchChanged = false; // shows a reset hint right after switching to anothe
 // "Reset stats" asks for a second click within four seconds.
 const RESET_MS = 4000;
 let resetAskedAt = 0;
+let removeAskedAt = 0;
+const removeLabel = () => (Date.now() - removeAskedAt < RESET_MS ? tr("Bấm lần nữa để xoá", "Click again to delete") : tr("Xoá nhân vật", "Delete"));
 const resetAsked = () => Date.now() - resetAskedAt < RESET_MS;
 const resetLabel = () => (resetAsked() ? tr("Bấm lần nữa để xoá", "Click again to clear") : tr("Đặt lại chỉ số", "Reset stats"));
+
+export const newBuild = (): BuildState => ({ ...DEFAULT });
+/** "AKR" or, without a name, "Crossbowman · lv 64". */
+export function characterName(): string {
+  return state.name.trim() || (jobChosen() ? `${currentJob().label}${state.level ? ` · lv ${state.level}` : ""}` : tr("Nhân vật mới", "New character"));
+}
 
 export function jobChosen(): boolean {
   return JOBS.some((j) => j.id === state.jobId);
 }
 
+/** The class group weapons are marked with. */
+const jobGroup = () => ["Warrior", "Magician", "Bowman", "Thief"][Math.floor(state.jobId / 100) - 1] ?? "";
 const isMagicJob = () => state.jobId >= 200 && state.jobId < 300;
 /** Spells run on M.ATK; everything else, a mage's wand hits included, on W.ATK. */
 const usesMatk = () => isMagicJob() && state.skillId !== 0;
@@ -232,6 +247,7 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
   const ranged = ["bow", "crossbow", "claw"].includes(state.weapon);
   const ov = resolveOverride(rs, skill);
   const chosen = jobChosen();
+  const roster = characters();
   const needMatk = usesMatk();
   const accGuess = chosen && state.level ? baseAccuracy(state.level, { STR: state.STR, DEX: state.DEX, INT: state.INT, LUK: state.LUK }, accuracyRule(job)) : null;
   const rule = rs.weapons[state.weapon];
@@ -245,8 +261,10 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
       <form autocomplete="off" onsubmit="return false">
         <div class="form-group">
           <div class="group-head"><div class="eyebrow">${tr("Nhân vật", "Character")}</div>
-            <button type="button" class="btn small" id="reset-stats" data-tip="${esc(tr("Xoá chỉ số, giữ nghề và quái", "Clear the numbers, keep job and monster"))}">${esc(resetLabel())}</button></div>
+            <span class="head-btns"><button type="button" class="btn small" id="char-add" data-tip="${esc(tr("Giữ nhân vật này, nhập thêm một nhân vật khác", "Keep this character and enter another one"))}">+ ${tr("Thêm", "Add")}</button><button type="button" class="btn small" id="reset-stats" data-tip="${esc(tr("Xoá chỉ số, giữ nghề và quái", "Clear the numbers, keep job and monster"))}">${esc(resetLabel())}</button></span></div>
+          ${roster.length > 1 ? `<div class="roster"><label class="field"><span>${tr("Nhân vật đang xem", "Character shown")}</span><select id="char-pick">${roster.map((r) => `<option value="${r.id}" ${r.active ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select></label><button type="button" class="btn small" id="char-del">${esc(removeLabel())}</button></div>` : ""}
           ${branchChanged ? `<div class="notice warn small" style="margin:6px 0 10px"><span class="ic">!</span><p>${tr("Bạn vừa đổi sang nhánh nghề khác. Chỉ số cũ vẫn giữ; bấm <b>Đặt lại chỉ số</b> nếu muốn nhập mới.", "You switched to another class branch. The old numbers are kept; press <b>Reset stats</b> to start fresh.")}</p></div>` : ""}
+          ${roster.length > 1 ? `<label class="field"><span>${tr("Tên (tuỳ chọn)", "Name (optional)")}</span><input type="text" data-k="name" maxlength="24" autocomplete="off" value="${esc(state.name)}" placeholder="${esc(tr("vd tên trong game", "e.g. in-game name"))}"></label>` : ""}
           <div class="row cols-2">
             <label class="field"><span>${tr("Nghề", "Job")}</span>
               <select data-k="jobId" data-num ${chosen ? "" : 'aria-invalid="true"'}>${chosen ? "" : `<option value="0" selected>${tr("— Chọn nghề —", "— Pick a job —")}</option>`}${JOBS.map((j) => `<option value="${j.id}" ${chosen && j.id === job.id ? "selected" : ""}>${esc(j.label)}</option>`).join("")}</select></label>
@@ -309,7 +327,7 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
             <select data-k="ruleset">${RULESETS.map((r) => `<option value="${r === DEFAULT_RULESET ? LATEST : r.id}" ${r === rs ? "selected" : ""}>${esc(tx(r.patch))}${r === DEFAULT_RULESET ? tr(" · mới nhất", " · latest") : ""}</option>`).join("")}</select></label>
         </div>
       </form>
-      <a class="result-bar" id="result-bar" href="#results" hidden></a>`);
+`);
 
   form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
     on(el, "change", () => {
@@ -342,7 +360,15 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
 
   wireBuffs(form, data);
   on(form.querySelector("#fix-crit"), "click", (e) => setState({ critDamage: Number((e.target as HTMLElement).dataset.v) }));
-  on(form.querySelector("#result-bar"), "click", (e) => { e.preventDefault(); $("#results", root).scrollIntoView(); });
+  on(form.querySelector("#char-add"), "click", () => { branchChanged = false; addCharacter(); });
+  on(form.querySelector("#char-pick"), "change", (e) => { branchChanged = false; switchCharacter(Number((e.target as HTMLSelectElement).value)); });
+  on(form.querySelector("#char-del"), "click", () => {
+    if (Date.now() - removeAskedAt < RESET_MS) { removeAskedAt = 0; removeCharacter(); return; }
+    removeAskedAt = Date.now();
+    const relabel = () => { const b = document.getElementById("char-del"); if (b) b.textContent = removeLabel(); };
+    relabel();
+    setTimeout(relabel, RESET_MS + 50);
+  });
   on($("#reset-stats", form), "click", () => {
     if (resetAsked()) {
       resetAskedAt = 0;
@@ -693,8 +719,6 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
     </div></div>`;
   if (a.hitRate <= 0) {
     paint(el, `${head("")}${accNotice}`);
-    const none = document.getElementById("result-bar");
-    if (none) { none.hidden = false; none.innerHTML = `<span>${esc(monster.name)}</span><b>${tr("không trúng", "no hits")}</b>`; }
     return;
   }
   const hp = Math.max(1, monster.hp);
@@ -830,6 +854,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
         <div class="actions"><button type="button" class="btn primary" id="go-planner">${tr("Mở kế hoạch sớ", "Open the planner")} →</button></div></div>
     </div>`;
 
+  const swap = { data, c, mob, monster, rs, spec, magic: isMagicJob(), group: jobGroup(), target };
   paint(el, `
     ${head(kpis)}
     ${accNotice}
@@ -837,18 +862,13 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
     ${res.warnings.length ? `<div class="notice warn"><span class="ic">!</span><ul>${res.warnings.map((w) => `<li>${esc(tx(w))}</li>`).join("")}</ul></div>` : ""}
     ${curveCard}
     ${missing.length ? `<div class="notice"><span class="ic">i</span><div><p>${tr("Có trong game nhưng chưa tính vào các số ở đây:", "In the game, but not in these numbers:")}</p><ul>${missing.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>` : ""}
-    ${levelCard({ data, c, mob, monster, rs, spec, main: mainStat(currentJob()), magic: isMagicJob(), group: ["Warrior", "Magician", "Bowman", "Thief"][Math.floor(state.jobId / 100) - 1] ?? "", target, mp: a.mpCost })}
+    ${levelCard({ c, mob, monster, rs, spec, main: mainStat(currentJob()), target, mp: a.mpCost })}
+    ${swapCard(swap)}
     ${convCard}
     ${compareCard}
     ${details}
     ${teaser}
     <p class="hint">${tr("Công thức: MeowDB (Classic). Dữ liệu quái/skill: OSMS", "Formulas: MeowDB (Classic). Monster/skill data: OSMS")}, build ${esc(data.meta.clientBuild.slice(0, 8))}. ${esc(tx(rs.notes))}</p>`);
-
-  const bar = document.getElementById("result-bar"); // phones: the answer stays in sight while typing
-  if (bar) {
-    bar.hidden = false;
-    bar.innerHTML = `<span>${esc(monster.name)}</span><b>${casts90} ${tr("lần", casts90 === 1 ? "cast" : "casts")}</b><span>${n0(a.perHit.expected)}/hit</span><span aria-hidden="true">↓</span>`;
-  }
 
   const bind = (id: string, key: keyof typeof whatIf) => on(el.querySelector(`#${id}`), "change", (e) => {
     whatIf[key] = Number((e.target as HTMLInputElement).value) || 0;
@@ -859,4 +879,5 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
   bind("wi-crit", "crit");
   bind("wi-critdmg", "critDmg");
   on(el.querySelector("#go-planner"), "click", goPlanner);
+  wireSwap(el);
 }

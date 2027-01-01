@@ -13,6 +13,7 @@ import { renderSources } from "./ui/sources";
 import { saveScroll, saveView, view } from "./ui/view";
 import { renderHome } from "./ui/home";
 import { renderAbout } from "./ui/about";
+import { renderTrack } from "./ui/track";
 import { bootDone, bootFailed, bootProgress, bootStart } from "./ui/boot";
 
 type Tab = "home" | "calc" | "planner" | "monsters" | "formulas" | "patches" | "sources" | "about";
@@ -90,6 +91,12 @@ function render(): void {
     main.innerHTML = `<div class="notice bad"><span class="ic">!</span><p>${esc(tr("Lỗi hiển thị", "Display error"))}: ${esc((e as Error).message)}</p></div>`;
     console.error(e);
   }
+  track();
+}
+
+/** The bar with casts and damage that stays in sight on every tab. */
+function track(): void {
+  if (data) renderTrack(data, tab, (t) => go(t));
 }
 
 /** Re-render the current tab but keep the scroll position (input edits). */
@@ -159,7 +166,7 @@ async function start(): Promise<void> {
     .then((r) => (r.ok ? r.json() : null))
     .then((st: { checkedAt?: string } | null) => { if (st?.checkedAt) { checkedAt = st.checkedAt; renderChrome(); } })
     .catch(() => { /* status.json is optional */ });
-  onStateChange(() => { if (tab === "calc" || tab === "planner") refreshSoon(); });
+  onStateChange(() => { if (tab === "calc" || tab === "planner") refreshSoon(); else track(); });
   onPlanChange(() => { if (tab === "planner") refreshSoon(); });
   onPricesChange(() => { if (tab === "planner") refreshSoon(); });
   window.addEventListener("hashchange", () => {

@@ -4,16 +4,18 @@
 // meso would buy. The search runs in a worker (planner-worker.ts).
 
 import {
-  averagePrice, GAIN_KEYS, gainEq, getRuleset, hitModel, MARKET_ID, planReport, relevantScrolls, sourceDate, STALE_DAYS, WEAPON_SCROLL_SLOT, weekTrend,
-  type CharacterInput, type GainKey, type PlanItem, type PlanJob, type PlanLevel, type PlanReport,
+  averagePrice, displayAttackRange, GAIN_KEYS, gainEq, getRuleset, hitModel, killChance, MARKET_ID, relevantScrolls, sourceDate, STALE_DAYS, WEAPON_SCROLL_SLOT, weekTrend,
+  type CharacterInput, type GainKey, type NeedJob, type NeedReport, type NeedRow, type PlanItem, type PlanJob, type PlanLevel, type PlanReport,
 } from "../engine";
 import { buffSkillDefs, skillBuffAt } from "../buffs";
-import type { GameData, ScrollData } from "../data";
+import { mainStat } from "../classes";
+import { specialMonsterIds, type GameData, type ScrollData } from "../data";
 import { tr } from "../i18n";
 import { buildReady, currentJob, currentMonster, currentSkill, currentSpec, missingFields, monsterFacts, monsterOptions, setState, state, toCharacter, toMonster } from "./calc";
 import { $, compact, esc, iconOf, meso, n0, n1, prob, shortDate, storage, timeAgo } from "./dom";
 import { on, paint, rerenderSoon } from "./paint";
-import type { WorkerJob, WorkerReply } from "./planner-worker";
+import { answer, type Answer, type Work, type WorkerJob, type WorkerReply } from "./planner-worker";
+import { setTrackNote } from "./track";
 import { exportPrices, getMarket, getPrices, MARKET_SOURCE, marketItem, resetPrices, setPrice, SOURCE_IDS, SOURCES, staleValue } from "./prices";
 
 type SlotKey = "glove" | "cape" | "overall" | "earring" | "weapon";
@@ -21,7 +23,7 @@ const SLOT_KEYS: SlotKey[] = ["glove", "overall", "cape", "earring", "weapon"];
 const SLOT_MAX: Record<SlotKey, number> = { glove: 5, cape: 5, overall: 10, earring: 5, weapon: 7 };
 const GOALS = [0.5, 0.9, 0.99];
 
-interface PlanState {
+export interface PlanState {
   casts: number | null; // null = automatic (see PlanJob)
   conf: number; // wanted share of kills: 0.5 | 0.9 | 0.99
   slots: Record<SlotKey, number>;
@@ -41,6 +43,9 @@ function readPlan(): PlanState {
 function clampSlots(n: unknown): number { return Math.min(15, Math.max(0, Math.floor(Number(n) || 0))); }
 let plan: PlanState = readPlan();
 let picked: { key: string; index: number } | null = null; // the plan level the reader clicked, for these inputs
+/** The goal and slots as saved, and a way to put back those of another character. */
+export const planState = (): PlanState => plan;
+export function loadPlan(p: Partial<PlanState> | null): void { setPlan({ ...DEFAULT, ...p }); }
 const listeners: Array<() => void> = [];
 export function onPlanChange(fn: () => void): void { listeners.push(fn); }
 function setPlan(patch: Partial<PlanState>): void {
@@ -96,12 +101,12 @@ interface Computed extends PlanReport {
 // ---- asking the worker -------------------------------------------------------
 
 let worker: Worker | null | undefined; // undefined = not tried yet, null = not available
-interface Pending extends WorkerJob { done: (r: PlanReport | null | Error) => void }
+interface Pending extends WorkerJob { done: (r: Answer | Error) => void }
 let busy: Pending | null = null;
 let queued: Pending | null = null;
 let nextId = 1;
 
-function finish(r: PlanReport | null | Error): void {
+function finish(r: Answer | Error): void {
   const job = busy!;
   busy = null;
   job.done(r);
@@ -109,8 +114,8 @@ function finish(r: PlanReport | null | Error): void {
 }
 function here(job: Pending): void { // no worker: do it on this thread, after the paint
   setTimeout(() => {
-    let r: PlanReport | null | Error;
-    try { r = planReport(job.job, getRuleset(job.ruleset)); } catch (e) { r = e as Error; }
+    let r: Answer | Error;
+    try { r = answer(job.ruleset, job.work); } catch (e) { r = e as Error; }
     finish(r);
   }, 16);
 }
@@ -118,27 +123,29 @@ function send(job: Pending): void {
   busy = job;
   if (worker === undefined) {
     try {
-      worker = new Worker(new URL("./planner-worker.ts", import.meta.url), { type: "module" });
+      worker = new Worker(new URL("./planner-thread.ts", import.meta.url), { type: "module" });
       worker.addEventListener("message", (e: MessageEvent<WorkerReply>) => {
-        if (e.data.id === busy?.id) finish(e.data.error ? new Error(e.data.error) : e.data.report ?? null);
+        if (e.data.id === busy?.id) finish(e.data.error ? new Error(e.data.error) : e.data.answer ?? null);
       });
       worker.addEventListener("error", () => { worker = null; if (busy) here(busy); });
     } catch { worker = null; }
   }
-  if (worker) worker.postMessage({ id: job.id, ruleset: job.ruleset, job: job.job } satisfies WorkerJob);
+  if (worker) worker.postMessage({ id: job.id, ruleset: job.ruleset, work: job.work } satisfies WorkerJob);
   else here(job);
 }
 /** Only the newest question matters: one that is still waiting is replaced. */
-function ask(ruleset: string, job: PlanJob, done: (r: PlanReport | null | Error) => void): void {
-  const j = { id: nextId++, ruleset, job, done };
+function ask(ruleset: string, work: Work, done: (r: Answer | Error) => void): void {
+  const j = { id: nextId++, ruleset, work, done };
   if (busy) queued = j; else send(j);
 }
 
 let cache: { key: string; value: Computed | string } | null = null;
 let asked = "";
+let needs: { key: string; base: string; value: NeedReport | null } | null = null;
+let needsAsked = "";
 
 /** Everything the search needs, or a sentence saying why there is nothing to search. */
-function question(data: GameData): { job: PlanJob; rest: Pick<Computed, "scrolls" | "missingPrice" | "slots" | "priced"> } | string {
+function question(data: GameData): { job: PlanJob; needs: NeedJob; rest: Pick<Computed, "scrolls" | "missingPrice" | "slots" | "priced"> } | string {
   const rs = getRuleset(state.ruleset);
   const char = toCharacter(data);
   const monster = toMonster(currentMonster(data));
@@ -151,16 +158,19 @@ function question(data: GameData): { job: PlanJob; rest: Pick<Computed, "scrolls
   const prices = getPrices();
   const missing = new Set<string>();
   const items: PlanItem[] = [];
+  const fresh: PlanItem[] = []; // as if nothing had been scrolled yet
   let slots = 0;
   for (const k of SLOT_KEYS) {
     const name = slotName(k, char);
-    if (!plan.slots[k] || !name) continue;
-    slots += plan.slots[k];
+    if (!name) continue;
     const options = scrolls.filter((s) => s.slot === name && s.destroyRate === 0).flatMap((s) => {
       const { avg } = averagePrice(prices[String(s.id)], SOURCE_IDS);
-      if (avg === null) { missing.add(s.name); return []; }
+      if (avg === null) { if (plan.slots[k]) missing.add(s.name); return []; }
       return [{ id: s.id, name: s.name, p: s.successRate / 100, price: avg, gain: s.gain }];
     });
+    fresh.push({ key: k, slots: SLOT_MAX[k], options });
+    if (!plan.slots[k]) continue;
+    slots += plan.slots[k];
     items.push({ key: k, slots: plan.slots[k], options });
   }
   // One potion and one party skill that are not switched on yet, to show what they do next to the plan.
@@ -168,9 +178,11 @@ function question(data: GameData): { job: PlanJob; rest: Pick<Computed, "scrolls
   const boost = (id: number, x: { pad: number; mad: number }) => ({ id, attackPower: magic ? 0 : x.pad, matk: magic ? x.mad : 0 });
   const potion = state.items?.length ? undefined : data.buffItems.filter((x) => !x.event && value(x) > 0).sort((a, b) => value(b) - value(a))[0];
   const party = buffSkillDefs(data.skills, currentJob().line).find((d) => !state.buffs?.[d.key] && value(skillBuffAt(d.skill, 99)) > 0);
+  const input = { char, monster, spec, casts: plan.casts ?? 0, goal: plan.conf, items, budget: plan.budget };
   return {
+    needs: { input, fresh, main: magic ? "INT" : mainStat(currentJob()) },
     job: {
-      input: { char, monster, spec, casts: plan.casts ?? 0, goal: plan.conf, items, budget: plan.budget },
+      input,
       boosts: [...(potion ? [boost(potion.id, potion)] : []), ...(party ? [boost(party.skill.id, skillBuffAt(party.skill, 99))] : [])],
     },
     rest: { scrolls, missingPrice: [...missing], slots, priced: items.reduce((s, it) => s + it.options.length, 0) },
@@ -192,6 +204,8 @@ function targetCard(data: GameData, extra: string): string {
       </div>`;
 }
 
+/** What the rows of the needs table rest on: picking another count or budget leaves them as they are. */
+const needsBase = (data: GameData): string => JSON.stringify([state, { ...plan, casts: 0, budget: 0 }, getPrices(), data.meta.clientBuild]);
 const cacheKey = (data: GameData): string => JSON.stringify([state, plan, getPrices(), data.meta.clientBuild]);
 
 export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => void): void {
@@ -241,7 +255,7 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
         <label class="check"><input type="checkbox" id="pl-npc" ${plan.npc ? "checked" : ""}> ${tr("Tôi mua được sớ Lesser ở NPC", "I can buy Lesser scrolls from NPCs")}</label>
         <p class="hint">${tr("Flint (Henesys) và Ben (Kerning) bán bản không giao dịch được của sớ Lesser găng, áo overall, bông tai crit dmg, cần đủ hạng công dân. Giá mặc định 40k–100k (nguồn lệch nhau), sửa ở bảng giá.", "Flint (Henesys) and Ben (Kerning) sell untradeable copies of the Lesser glove, overall and earring crit-damage scrolls to players with enough citizenship rank. Default 40k–100k (sources disagree); edit in the price table.")}</p>
       </div>
-      <a class="result-bar" id="pl-bar" href="#pl-results" hidden></a>`);
+`);
 
   // ---- inputs
   on($("#pl-mob", form), "change", (e) => setState({ monsterId: Number((e.target as HTMLSelectElement).value) }));
@@ -274,12 +288,27 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
     const v = Number(b.dataset.budget);
     setPlan({ budget: v > 0 ? v : null });
   }));
-  on($("#pl-bar", form), "click", (e) => { e.preventDefault(); $("#pl-results", root).scrollIntoView({ behavior: "smooth" }); });
 
   // ---- results: cached per input, else asked for. Until the answer comes the
   // previous results stay on screen, dimmed.
   const out = $("#pl-results", root);
-  if (cache?.key === key) { draw(out, data, cache.value); return; }
+  if (cache?.key === key) {
+    draw(out, data, cache.value);
+    // Second question, once the plan is on screen: what would each number of casts take?
+    if (typeof cache.value !== "string" && needs?.key !== key && needsAsked !== key) {
+      const q = question(data);
+      if (typeof q === "string") return;
+      needsAsked = key;
+      const base = needsBase(data);
+      q.needs.input = { ...q.needs.input, casts: cache.value.plan.casts };
+      ask(state.ruleset, { type: "needs", job: q.needs }, (r) => {
+        needs = { key, base, value: r instanceof Error ? null : r as NeedReport | null };
+        if (needsAsked === key) needsAsked = "";
+        if (key === cacheKey(data)) rerenderSoon(() => { if (root.querySelector("#pl-form")) renderPlanner(root, data, goCalc); });
+      });
+    }
+    return;
+  }
   out.setAttribute("aria-busy", "true");
   if (asked === key) return;
   asked = key;
@@ -296,15 +325,16 @@ export function renderPlanner(root: HTMLElement, data: GameData, goCalc: () => v
   try {
     const q = question(data);
     if (typeof q === "string") { settle(q); return; }
-    ask(state.ruleset, q.job, (r) => {
+    ask(state.ruleset, { type: "plan", job: q.job }, (r) => {
       if (r instanceof Error || !r) failed(r);
-      else settle({ ...r, ...q.rest });
+      else settle({ ...(r as PlanReport), ...q.rest });
     });
   } catch (e) { failed(e); }
 }
 
 function draw(out: HTMLElement, data: GameData, v: Computed | string): void {
   out.removeAttribute("aria-busy");
+  if (typeof v === "string") setTrackNote(null);
   if (typeof v === "string") paint(out, targetCard(data, `<div class="notice warn" style="margin-top:12px"><span class="ic">!</span><p>${esc(v)}</p></div>`));
   else renderResults(out, data, v);
 }
@@ -315,17 +345,13 @@ function renderResults(out: HTMLElement, data: GameData, v: Computed): void {
   const index = picked?.key === key && p.levels[picked.index] ? picked.index : p.best;
   const level = p.levels[index];
   const axis = p.axis === "incMAD" ? "M.ATK" : "W.ATK";
-  const bar = document.getElementById("pl-bar");
-  if (bar) {
-    bar.hidden = false;
-    bar.innerHTML = level
-      ? `<span>${esc(tr(`Hạ trong ${p.casts} lần`, `Within ${castWord(p.casts)}`))}</span><b>${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}</b>`
-      : `<span>${esc(tr(`Hạ trong ${p.casts} lần`, `Within ${castWord(p.casts)}`))}</span><b>${prob(p.now)}</b>`;
-  }
+  setTrackNote(level && p.now < plan.conf
+    ? tr(`Ép xong, hạ trong ${castWord(p.casts)}: ${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}`, `Scrolled, within ${castWord(p.casts)}: ${prob(p.now)} → ${prob(level.chance)} · ${meso(level.cost.mean)}`)
+    : null);
   paint(out, targetCard(data, kpis(v, level) + status(v))
+    + needsCard(data, v, key)
     + (level ? planCard(v, level) : "")
     + levelsCard(v, index)
-    + ladderCard(v, index)
     + boostsCard(data, v, index)
     + pricesCard(v, axis)
     + notesCard(v, axis));
@@ -452,17 +478,64 @@ function levelsCard(v: Computed, index: number): string {
 
 const cell = (p: number) => `<span class="cellbar"><span class="meter" aria-hidden="true"><i style="width:${(p * 100).toFixed(1)}%"></i></span><b class="tnum">${prob(p)}</b></span>`;
 
-/** The same plan seen at other numbers of casts. */
-function ladderCard(v: Computed, index: number): string {
-  if (index < 0) return "";
-  return `
-    <div class="card">
-      <div class="card-head"><div><h2>${tr("Theo số lần dùng", "By number of casts")}</h2>
-        <p class="desc">${tr("Kế hoạch đang xem đổi được gì ở từng mốc. Bấm một dòng để lên kế hoạch riêng cho mốc đó.", "What the plan shown changes at each count. Click a row to plan for that count instead.")}</p></div></div>
-      <div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Theo số lần dùng", "By number of casts"))}"><table class="dt clickable" id="ladder">
-        <thead><tr><th scope="col">${tr("Hạ trong", "Kill within")}</th><th scope="col" class="num">${tr("Bây giờ", "Now")}</th><th scope="col">${tr("Sau khi ép", "After")}</th></tr></thead>
-        <tbody>${v.rows.map((r) => `<tr data-casts="${r.casts}" class="${r.casts === v.plan.casts ? "sel" : ""}" tabindex="0"><th scope="row">${castWord(r.casts)}</th><td class="num">${prob(r.now)}</td><td>${cell(Math.max(r.now, r.after[index]!))}</td></tr>`).join("")}</tbody>
-      </table></div>
+let oneShots: { key: string; html: string } | null = null;
+/** The toughest ordinary monster that dies to a single cast today. */
+function oneShotLine(data: GameData): string {
+  const key = JSON.stringify(state);
+  if (oneShots?.key === key) return oneShots.html;
+  const rs = getRuleset(state.ruleset);
+  const c = toCharacter(data);
+  const spec = currentSpec(data);
+  const special = specialMonsterIds(data.monsters);
+  const best = data.monsters.filter((m) => m.hp > 0 && m.exp > 0 && !m.isBoss && !special.has(m.id)).sort((a, b) => b.level - a.level || b.hp - a.hp)
+    .find((m) => { const x = hitModel(c, toMonster(m), rs, spec); return !!x && killChance(x, m.hp, 1) >= 0.9; });
+  const html = best
+    ? tr(`Hiện bạn đánh 1 lần là chết tới <b>${esc(best.name)}</b> (lv ${best.level}, HP ${n0(best.hp)}).`, `Today one cast kills up to <b>${esc(best.name)}</b> (lv ${best.level}, HP ${n0(best.hp)}).`)
+    : tr("Hiện chưa có quái nào bạn đánh 1 lần là chết.", "No monster dies to a single cast yet.");
+  oneShots = { key, html };
+  return html;
+}
+
+/** "To kill within N casts you need…": one short line per count, details for the chosen one only. */
+function needsCard(data: GameData, v: Computed, key: string): string {
+  const c = toCharacter(data);
+  const magic = currentSpec(data).skill?.kind === "magic";
+  const main = magic ? "INT" : mainStat(currentJob());
+  const axis = magic ? "M.ATK" : "W.ATK";
+  const rs = getRuleset(state.ruleset);
+  const range = magic ? null : displayAttackRange(c, rs);
+  const you = [`Lv <b>${c.level}</b>`, `${main} <b>${n0(c.stats[main])}</b>`, `${axis} <b>${n0(magic ? c.totalMatk : c.totalWatk)}</b>`, range ? `ATTACK <b>${n0(range.min)}–${n0(range.max)}</b>` : ""].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
+  const r = needs && (needs.key === key || needs.base === needsBase(data)) ? needs.value : undefined; // old rows stay up while the new count is worked out
+  const head = `<div class="card" id="needs"><div class="card-head"><div><h2>${tr("Muốn hạ nhanh hơn thì cần gì?", "What would a faster kill take?")}</h2>
+      <p class="desc">${tr(`Để ${goalLabel(plan.conf).toLowerCase()} ${esc(currentMonster(data).name)} chết trong N lần. Bấm một dòng để xem cách làm và lên kế hoạch cho mốc đó.`, `For ${goalLabel(plan.conf).toLowerCase()} ${esc(currentMonster(data).name)} to die within N casts. Click a row for the ways there and a plan for it.`)}</p></div></div>
+      <div class="facts you">${you}</div>`;
+  if (r === undefined) return `${head}<output class="hint" style="display:block;margin-top:12px">${tr("Đang tính…", "Working it out…")}</output></div>`;
+  if (!r) return `${head}</div>`;
+  const row = r.rows.find((x) => x.casts === v.plan.casts);
+  const done = (x: { atk: number | null }) => x.atk === 0;
+  const body = r.rows.map((x) => `<tr data-casts="${x.casts}" class="${x === row ? "sel" : ""}" tabindex="0"><th scope="row">${castWord(x.casts)}</th>
+      <td class="num">${prob(x.now)}</td>
+      <td class="num">${done(x) ? `<span class="tag good">${tr("đạt rồi", "done")}</span>` : x.atk === null ? "–" : `<b>+${n0(x.atk)}</b>`}</td>
+      <td class="num">${done(x) ? "0" : x.cost === null ? `<span class="muted">${tr("không tới", "can't")}</span>` : `<b>${meso(x.cost)}</b>`}</td></tr>`).join("");
+  let detail = "";
+  if (row && !done(row)) {
+    const way = (big: string, unit: string) => `<div class="way"><b>${big}</b><span>${unit}</span></div>`;
+    const ways = [
+      row.atk !== null ? way(`+${n0(row.atk)}`, axis) : "",
+      row.stat !== null ? way(`+${n0(row.stat)}`, main) : "",
+      row.levels !== null ? way(`Lv ${c.level + row.levels}`, tr(`thêm ${row.levels} level`, `${row.levels} more level${row.levels === 1 ? "" : "s"}`)) : "",
+    ].filter(Boolean).join(`<span class="or">${tr("hoặc", "or")}</span>`);
+    const line = (label: string, x: Pick<NeedRow, "cost" | "top" | "luck">) => `<li>${label}: ${x.cost !== null ? `<b>${tr(`khoảng ${meso(x.cost)}`, `about ${meso(x.cost)}`)}</b>` : x.luck ? tr(`không tới, sớ nào cũng ăn thì được ${prob(x.top)}`, `not enough, ${prob(x.top)} even if every scroll works`) : tr(`không tới, trung bình được ${prob(x.top)}`, `not enough, ${prob(x.top)} on average`)}</li>`;
+    detail = `<div class="ways-box"><p><b>${tr(`Để hạ trong ${castWord(row.casts)}`, `To kill within ${castWord(row.casts)}`)}</b>${ways ? tr(", chỉ cần một trong các cách:", ", any one of these is enough:") : ""}</p>
+      ${ways ? `<div class="ways">${ways}</div>` : ""}
+      <ul class="small">${v.slots ? line(tr("Ép sớ vào slot bạn nhập", "Scrolls in the slots you entered"), row) : ""}${r.fresh?.casts === row.casts ? line(tr("Giả sử đồ còn trống hết slot", "If every slot were still free"), r.fresh) : ""}</ul></div>`;
+  }
+  return `${head}
+      <div class="table-wrap" style="margin-top:12px"><table class="dt clickable snug" id="ladder">
+        <thead><tr><th scope="col">${tr("Hạ trong", "Within")}</th><th scope="col" class="num">${tr("Bây giờ", "Now")}</th><th scope="col" class="num">${tr(`Thêm ${axis}`, `More ${axis}`)}</th><th scope="col" class="num">${tr("Tiền sớ", "Scroll cost")}</th></tr></thead>
+        <tbody>${body}</tbody></table></div>
+      ${detail}
+      <p class="hint" style="margin-top:10px">${oneShotLine(data)}</p>
     </div>`;
 }
 

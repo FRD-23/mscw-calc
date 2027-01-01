@@ -14,7 +14,10 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 | `src/engine/killchance.ts` | Xác suất hạ quái trong N lần: cộng dồn chính xác phân bố damage từng hit (2 lần roll, crit riêng từng hit) |
 | `src/engine/leveling.ts` | Bảng EXP lên cấp, nhân vật sau N level |
 | `src/engine/planner.ts` | Kế hoạch sớ: tìm cách ép làm tăng tỉ lệ hạ quái trong N lần nhiều nhất cho mỗi meso (quy hoạch động theo slot, sớ trượt vẫn mất slot), rồi kiểm lại bằng công thức đầy đủ |
-| `src/ui/planner-worker.ts` | Chạy phần tìm kế hoạch ở luồng riêng để trang không bị đứng |
+| `src/ui/planner-thread.ts`, `planner-worker.ts` | Chạy phần tìm kế hoạch và bảng "muốn hạ nhanh hơn thì cần gì" ở luồng riêng để trang không bị đứng |
+| `src/ui/track.ts` | Thanh theo dõi ở mọi tab: số lần hạ, damage mỗi hit, chỉ số |
+| `src/ui/swap.ts` | So vũ khí đang cầm với vũ khí muốn đổi |
+| `src/ui/chars.ts` | Lưu nhiều nhân vật trong trình duyệt |
 | `src/ui/` | Giao diện: Tính damage, Kế hoạch sớ, Quái, Công thức, Patch notes, Nguồn |
 | `src/ui/paint.ts` | Vẽ lại tab sau mỗi lần sửa số mà không làm mất ô đang gõ hay cú bấm đang dở |
 | `src/i18n.ts` | Tiếng Việt / tiếng Anh: mọi chữ viết dạng `tr(vi, en)` ngay chỗ dùng |
