@@ -77,7 +77,7 @@ export function axisWeights(char: CharacterInput, monster: MonsterInput, rs: Rul
       let hi = 1.5;
       for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (byScale(mid) < p) lo = mid; else hi = mid; }
       out[k] = p > now + 1e-9 ? ((lo - 1) * total) / s : 0;
-    } else out[k] = Math.max(0, ((damageQuantile(x, casts, conf) / reached - 1) * total) / s);
+    } else out[k] = reached > 0 ? Math.max(0, ((damageQuantile(x, casts, conf) / reached - 1) * total) / s) : 0;
   }
   return out;
 }
@@ -533,7 +533,7 @@ export function planReport({ input, boosts }: PlanJob, rs: Ruleset): PlanReport 
   const { char, monster, spec } = input;
   const hp = Math.max(1, monster.hp);
   const m = hitModel(char, monster, rs, spec);
-  if (!m) return null;
+  if (!m || m.hitRate <= 0) return null;
   const casts90Now = castsAtConfidence(m, hp, 0.9);
   const casts = input.casts > 0 ? input.casts : Math.max(1, Math.min(casts90Now - 1, Math.floor(casts90Now * 0.9)));
   const plan = planScrolls({ ...input, casts }, rs)!;

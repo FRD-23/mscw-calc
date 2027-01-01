@@ -7,4 +7,5 @@ export * from "./scrolls";
 export * from "./text";
 export * from "./killchance";
 export * from "./planner";
+export * from "./leveling";
 export * from "./market";

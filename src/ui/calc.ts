@@ -1,13 +1,14 @@
 import {
-  applyUpgrade, castsAtConfidence, compareUpgrades, computeAttack, defenseMultiplier, displayAttackRange, getRuleset, hitModel,
-  DEFAULT_RULESET, inferWatkFromDisplay, killChance, killCurve, LATEST, meanCasts, primaryPerWatk, resolveOverride, RULESETS,
+  accuracyFor, applyUpgrade, baseAccuracy, castsAtConfidence, compareUpgrades, computeAttack, defenseMultiplier, displayAttackRange, getRuleset, hitModel,
+  DEFAULT_RULESET, inferWatkFromDisplay, killChance, killCurve, LATEST, meanCasts, primaryPerWatk, resolveOverride, RULESETS, totalAccuracy,
   type Action, type AttackNumbers, type AttackSpec, type CharacterInput, type MonsterInput, type Ruleset, type Upgrade, type WeaponType,
 } from "../engine";
 import { buffSkillDefs, buffTotals, skillBuffAt, toggleItem, type BuffTotals } from "../buffs";
-import { attackSkillsFor, findMasterySkill, JOBS, mainSpell, masteryAttackPower, masteryLevelFor, skillFitsWeapon, type JobDef } from "../classes";
+import { accuracyRule, attackSkillsFor, findMasterySkill, JOBS, mainSpell, mainStat, masteryAttackPower, masteryLevelFor, skillFitsWeapon, type JobDef } from "../classes";
 import type { Ammo, GameData, Monster, SkillData } from "../data";
 import { tr, tx } from "../i18n";
 import { $, delta, elementTag, esc, iconOf, n0, n1, n2, pct, prob, signed, storage } from "./dom";
+import { levelCard } from "./level";
 import { on, paint } from "./paint";
 
 export interface BuildState {
@@ -29,6 +30,7 @@ export interface BuildState {
   items: number[]; // consumables in use
   ammoId: number; // arrows / throwing stars in use (0 = none picked)
   apLeft: number | null; // AP not spent yet
+  acc: number | null; // ACCURACY from the stat window; null = estimated from level and stats, without gear
 }
 
 // Neutral start: no class, no numbers of anyone in particular. Stats start at
@@ -38,7 +40,7 @@ const DEFAULT: BuildState = {
   STR: 4, DEX: 4, INT: 4, LUK: 4, watk: null, matk: null, masterySkillLevel: 0,
   critRate: null, critDamage: null, observedMin: null, observedMax: null,
   skillId: 0, skillLevel: 1, meleeAction: "natural", monsterId: 0, targetIndex: 0,
-  buffs: {}, items: [], ammoId: 0, apLeft: null,
+  buffs: {}, items: [], ammoId: 0, apLeft: null, acc: null,
 };
 
 const KEY = "mscw-calc.build.v1";
@@ -72,7 +74,7 @@ export function resetStats(data: GameData): void {
   setState({
     level: null, STR: 4, DEX: 4, INT: 4, LUK: 4, watk: null, matk: null, masterySkillLevel: 0,
     critRate: null, critDamage: null, observedMin: null, observedMax: null,
-    ...(jobChosen() ? startingAttack(currentJob(), data) : { skillId: 0, skillLevel: 1 }), buffs: {}, items: [], ammoId: 0, apLeft: null,
+    ...(jobChosen() ? startingAttack(currentJob(), data) : { skillId: 0, skillLevel: 1 }), buffs: {}, items: [], ammoId: 0, apLeft: null, acc: null,
   });
 }
 
@@ -143,11 +145,16 @@ export function currentAmmo(data: GameData): Ammo | undefined {
 export function toCharacter(data: GameData, extras = true): CharacterInput {
   const job = currentJob();
   const masterySkill = findMasterySkill(job, state.weapon, data.skills);
-  const b = extras ? currentBuffs(data) : { pad: 0, mad: 0 };
+  const b = extras ? currentBuffs(data) : { pad: 0, mad: 0, acc: 0 };
   const ammo = extras ? currentAmmo(data)?.watk ?? 0 : 0;
+  const level = state.level ?? 1;
+  const stats = { STR: state.STR, DEX: state.DEX, INT: state.INT, LUK: state.LUK };
+  const rule = accuracyRule(job);
   return {
-    level: state.level ?? 1,
-    stats: { STR: state.STR, DEX: state.DEX, INT: state.INT, LUK: state.LUK },
+    level,
+    stats,
+    // What the stat window shows above the formula is gear and passives; it stays when stats or level change.
+    accuracy: { ...rule, bonus: (state.acc === null ? 0 : state.acc - baseAccuracy(level, stats, rule)) + b.acc },
     // NiaDB: buffs like Rage and Warrior Potion give "Attack Power", a separate
     // term inside the bracket (AP / APDiv), not W.ATK. Arrows and stars are W.ATK.
     // Claw Mastery's own Attack Power is always there, the stat window included.
@@ -201,14 +208,14 @@ export function monsterFacts(m: Monster): string {
 
 let clamped: { key: string; text: string } | null = null; // a typed number that was out of range
 
-function numInput(id: keyof BuildState, label: string, [min, max]: [number, number], required = false): string {
+function numInput(id: keyof BuildState, label: string, [min, max]: [number, number], required = false, hint = ""): string {
   const v = state[id];
   const low = id === "critDamage" && typeof v === "number" && v < 100;
   const bad = low || (required && (v === null || v === undefined || v === ""));
   const help = low
     ? `<span class="help bad">${tr("Bảng nhân vật ghi dạng 157%.", "The stat window shows it like 157%.")} <button type="button" class="btn-link" id="fix-crit" data-v="${v + 100}">${tr(`Dùng ${v + 100}`, `Use ${v + 100}`)}</button></span>`
     : clamped?.key === id ? `<span class="help bad" role="status">${esc(clamped.text)}</span>` : "";
-  return `<label class="field${bad ? " need" : ""}"><span>${esc(label)}${required ? ` <span class="req" aria-hidden="true">*</span>` : ""}</span><input type="number" inputmode="numeric" data-k="${id}" value="${v ?? ""}" min="${min}" max="${max}"${required ? " required" : ""}${bad ? ' aria-invalid="true"' : ""}>${help}</label>`;
+  return `<label class="field${bad ? " need" : ""}"><span>${esc(label)}${required ? ` <span class="req" aria-hidden="true">*</span>` : ""}</span><input type="number" inputmode="numeric" data-k="${id}" value="${v ?? ""}" min="${min}" max="${max}"${hint ? ` placeholder="${esc(hint)}"` : ""}${required ? " required" : ""}${bad ? ' aria-invalid="true"' : ""}>${help}</label>`;
 }
 
 // What-if inputs on the damage tab (not saved).
@@ -226,6 +233,7 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
   const ov = resolveOverride(rs, skill);
   const chosen = jobChosen();
   const needMatk = usesMatk();
+  const accGuess = chosen && state.level ? baseAccuracy(state.level, { STR: state.STR, DEX: state.DEX, INT: state.INT, LUK: state.LUK }, accuracyRule(job)) : null;
   const rule = rs.weapons[state.weapon];
   const odds = rule.mult.swing && rule.mult.stab && rule.mult.swing[0]!.value !== rule.mult.stab[0]!.value; // swinging or stabbing matters
   const actionLabel = (a: Action) => ({ natural: tr("Tự nhiên (60% chém, 40% đâm)", "Natural (60% swing, 40% stab)"), swing: tr("Luôn chém", "Always swing"), stab: tr("Luôn đâm", "Always stab") } as Record<string, string>)[a] ?? a;
@@ -269,8 +277,8 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
           <div class="row cols-4">
             ${numInput("level", "Level", [1, 200], true)}${numInput("STR", "STR", [0, 9999])}${numInput("DEX", "DEX", [0, 9999])}${numInput("INT", "INT", [0, 9999])}
           </div>
-          <div class="row cols-4">${numInput("LUK", "LUK", [0, 9999])}${numInput("apLeft", tr("AP còn", "AP left"), [0, 999])}</div>
-          <p class="hint">${tr("Gõ số lớn trong bảng CHARACTER STAT. Số đó <b>đã cộng sẵn stat từ đồ</b> (phần trong ngoặc là đồ), đừng cộng thêm. AP còn: số điểm chưa cộng, web cho biết cộng vào đâu lợi nhất.", "Type the big number from the CHARACTER STAT window. It <b>already includes stats from gear</b> (the part in brackets is gear), so don't add it again. AP left: unspent points; the page shows where they help most.")}</p>
+          <div class="row cols-4">${numInput("LUK", "LUK", [0, 9999])}${numInput("acc", "ACC", [0, 9999], false, accGuess === null ? "" : `≈ ${accGuess}`)}${numInput("apLeft", tr("AP còn", "AP left"), [0, 999])}</div>
+          <p class="hint">${tr("Gõ số lớn trong bảng CHARACTER STAT. Số đó <b>đã cộng sẵn stat từ đồ</b> (phần trong ngoặc là đồ), đừng cộng thêm. AP còn: số điểm chưa cộng, web cho biết cộng vào đâu lợi nhất. ACC: dòng Accuracy trong bảng, để tính đánh trượt; để trống thì web đoán từ level và chỉ số, chưa gồm đồ.", "Type the big number from the CHARACTER STAT window. It <b>already includes stats from gear</b> (the part in brackets is gear), so don't add it again. AP left: unspent points; the page shows where they help most. ACC: the Accuracy line in the window, for misses; left empty, the page estimates it from level and stats, without gear.")}</p>
           <div class="row cols-2">
             ${numInput("watk", tr("Tổng W.ATK", "Total W.ATK"), [0, 999], chosen && !needMatk)}
             ${numInput("matk", tr("Tổng M.ATK (phép)", "Total M.ATK (magic)"), [0, 1999], chosen && needMatk)}
@@ -559,14 +567,18 @@ function explainCard(x: ExplainInput): string {
     steps.push({ op: "≈", value: n0(a.perHit.expected), unit: tr("/hit trung bình", "/hit on average"), strong: true, title: tr("Không có crit", "No crit"), note: tr("CRIT. RATE đang là 0.", "CRIT. RATE is 0.") });
   }
   if (a.hitsPerCast > 1) {
-    steps.push({ op: `×${a.hitsPerCast}`, value: n0(a.perCast.expected), unit: tr("/lần dùng", "/cast"), strong: true, title: tr(`${a.hitsPerCast} hit mỗi lần dùng skill`, `${a.hitsPerCast} hits per cast`), note: tr("Damage trung bình mỗi lần bấm skill.", "Average damage per press of the skill.") });
+    steps.push({ op: `×${a.hitsPerCast}`, value: n0(a.perHit.expected * a.hitsPerCast), unit: tr("/lần dùng", "/cast"), strong: true, title: tr(`${a.hitsPerCast} hit mỗi lần dùng skill`, `${a.hitsPerCast} hits per cast`), note: tr("Damage trung bình mỗi lần bấm skill.", "Average damage per press of the skill.") });
   }
   const castWord = (n: number) => tr(`${n} lần`, n === 1 ? "1 cast" : `${n} casts`);
+  if (a.hitRate < 1) {
+    steps.push({ op: `×${prob(a.hitRate)}`, value: n0(a.perCast.expected), unit: tr("/lần dùng", "/cast"), strong: true, title: tr("Tỉ lệ đánh trúng", "Chance to hit"), note: tr(`ACC ${n0(totalAccuracy(c) ?? 0)} của bạn so với AVOID ${monster.eva} của quái${monster.level > c.level ? `, quái hơn ${monster.level - c.level} level nên ACC bị giảm` : ""}. Phần trượt tính là 0.`, `Your ACC ${n0(totalAccuracy(c) ?? 0)} against the monster's AVOID ${monster.eva}${monster.level > c.level ? `; it is ${monster.level - c.level} levels above you, which cuts your ACC` : ""}. Misses count as 0.`) });
+  }
   steps.push({
     op: `HP ${n0(monster.hp)}`, value: castWord(x.casts90), strong: true,
     title: tr("Số lần để hạ (9/10 con)", "Casts to kill (9 in 10)"),
-    note: a.castsToKill.best === a.castsToKill.worst
+    note: a.hitRate >= 1 && a.castsToKill.best === a.castsToKill.worst
       ? tr(`Luôn đúng ${castWord(a.castsToKill.best)}.`, `Always exactly ${castWord(a.castsToKill.best)}.`)
+      : a.hitRate < 1 ? tr(`May nhất ${castWord(a.castsToKill.best)}. Có thể trượt nên không có số lần chắc chắn.`, `Luckiest ${castWord(a.castsToKill.best)}. Hits can miss, so no number of casts is certain.`)
       : tr(`May nhất ${castWord(a.castsToKill.best)}, xui nhất ${castWord(a.castsToKill.worst)}. Chi tiết ở thẻ xác suất phía trên.`, `Luckiest ${castWord(a.castsToKill.best)}, unluckiest ${castWord(a.castsToKill.worst)}. Details in the chance card above.`),
   });
 
@@ -626,7 +638,7 @@ function termsTable(a: AttackNumbers): string {
   </table>`;
 }
 
-interface Snapshot { perHit: number; perCast: number; casts90: number; castsSure: number; pTarget: number; range: { min: number; max: number } | null }
+interface Snapshot { hit: number; perHit: number; perCast: number; casts90: number; castsSure: number; pTarget: number; range: { min: number; max: number } | null }
 
 function snapshot(c: CharacterInput, mob: MonsterInput, rs: Ruleset, spec: AttackSpec, magic: boolean, targetCasts: number): Snapshot | null {
   const r = computeAttack(c, mob, rs, spec);
@@ -634,6 +646,7 @@ function snapshot(c: CharacterInput, mob: MonsterInput, rs: Ruleset, spec: Attac
   if (!r.ok || !m) return null;
   const hp = Math.max(1, mob.hp);
   return {
+    hit: r.main.hitRate,
     perHit: r.main.perHit.expected,
     perCast: r.main.perCast.expected,
     casts90: castsAtConfidence(m, hp, 0.9),
@@ -671,6 +684,19 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
   }
   const a = res.main;
   const m = hitModel(c, mob, rs, spec)!;
+  const acc = totalAccuracy(c) ?? 0;
+  const acc100 = accuracyFor(1, c.level, mob);
+  const guessed = state.acc === null;
+  const accNotice = a.hitRate >= 1 ? "" : `<div class="notice warn" id="miss"><span class="ic">!</span><div>
+      <p><b>${a.hitRate <= 0 ? tr("Không đánh trúng được con này.", "You cannot hit this monster.") : tr(`Trượt ${prob(1 - a.hitRate)} số hit.`, `${prob(1 - a.hitRate)} of hits miss.`)}</b> ${tr(`ACC ${guessed ? "ước tính " : ""}${n0(acc)}, cần ${n0(acc100)} để không trượt (thiếu ${n0(acc100 - acc)}).`, `${guessed ? "Estimated " : ""}ACC ${n0(acc)}; ${n0(acc100)} never misses (${n0(acc100 - acc)} short).`)}</p>
+      ${guessed ? `<p class="small">${tr("Số ước tính chưa gồm ACC từ đồ và skill. Nhập ACC trong bảng nhân vật để đúng hơn.", "The estimate leaves out ACC from gear and skills. Enter ACC from the stat window for a better number.")}</p>` : ""}
+    </div></div>`;
+  if (a.hitRate <= 0) {
+    paint(el, `${head("")}${accNotice}`);
+    const none = document.getElementById("result-bar");
+    if (none) { none.hidden = false; none.innerHTML = `<span>${esc(monster.name)}</span><b>${tr("không trúng", "no hits")}</b>`; }
+    return;
+  }
   const hp = Math.max(1, monster.hp);
   const curve = killCurve(m, hp);
   const mean = meanCasts(m, hp);
@@ -692,7 +718,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
     <div class="kpis" style="margin-top:16px">
       ${dispWindow && disp ? `<div class="kpi"><span class="label">${tr("ATTACK (bảng nhân vật)", "ATTACK (stat window)")}</span><span class="value">${n0(dispWindow.min)} – ${n0(dispWindow.max)}</span><span class="sub">${disp.max !== dispWindow.max ? tr(`khi đánh, có ${extrasWord}: ${n0(disp.min)} – ${n0(disp.max)}`, `when attacking, with ${extrasWord}: ${n0(disp.min)} – ${n0(disp.max)}`) : tr("chưa tính quái", "before the monster")}</span></div>` : ""}
       <div class="kpi"><span class="label">${tr("Damage mỗi hit", "Damage per hit")}</span><span class="value">${n0(a.perHit.expected)}</span><span class="sub">${tr("kỳ vọng có crit", "expected, crits included")} · ${n0(a.perHit.min)}–${n0(a.perHit.maxCrit)}</span></div>
-      <div class="kpi accent"><span class="label">${tr("Số lần dùng để hạ (9/10 con)", "Casts to kill (9 in 10)")}</span><span class="value">${casts90}<small>${tr("lần", casts90 === 1 ? "cast" : "casts")}</small></span><span class="sub">${tr("nhanh nhất", "best")} ${a.castsToKill.best} · ${tr("chắc chắn", "always by")} ${a.castsToKill.worst}</span></div>
+      <div class="kpi accent"><span class="label">${tr("Số lần dùng để hạ (9/10 con)", "Casts to kill (9 in 10)")}</span><span class="value">${casts90}<small>${tr("lần", casts90 === 1 ? "cast" : "casts")}</small></span><span class="sub">${tr("nhanh nhất", "best")} ${a.castsToKill.best} · ${a.hitRate < 1 ? tr(`trúng ${prob(a.hitRate)}`, `${prob(a.hitRate)} hit`) : `${tr("chắc chắn", "always by")} ${a.castsToKill.worst}`}</span></div>
       <div class="kpi"><span class="label">${tr("Damage mỗi lần dùng", "Damage per cast")}</span><span class="value">${n0(a.perCast.expected)}</span><span class="sub">${a.hitsPerCast} ${tr("hit/lần", a.hitsPerCast === 1 ? "hit per cast" : "hits per cast")}${a.mpCost ? ` · ${n0(a.mpCost)} MP` : ""}</span></div>
     </div>`;
 
@@ -713,12 +739,13 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
   }
 
   // ---- kill curve
+  const missNote = a.hitRate < 1 ? tr(`, đã tính ${prob(1 - a.hitRate)} đánh trượt.`, `, with ${prob(1 - a.hitRate)} misses counted.`) : tr(". Bạn không đánh trượt con này.", ". You never miss this one.");
   const curveCard = `
     <div class="card">
       <div class="card-head"><div><h2>${tr("Xác suất hạ trong N lần dùng", "Chance to kill within N casts")}</h2>
         <p class="desc">${magic
-          ? tr(`HP ${n0(hp)}. Tính từ phân bố damage: mỗi hit roll 1 lần, crit tính riêng từng hit. Chưa tính đánh trượt.`, `HP ${n0(hp)}. From the damage distribution: one roll per hit, crit rolled per hit. Misses are not counted.`)
-          : tr(`HP ${n0(hp)}. Tính từ phân bố damage: mỗi hit roll 2 lần${m.parts.length > 1 ? `, ${n0(m.parts[0]!.p * 100)}% là chém và ${n0(m.parts[1]!.p * 100)}% là đâm` : ""}, crit tính riêng từng hit. Chưa tính đánh trượt.`, `HP ${n0(hp)}. From the damage distribution: two rolls per hit${m.parts.length > 1 ? `, ${n0(m.parts[0]!.p * 100)}% swings and ${n0(m.parts[1]!.p * 100)}% stabs` : ""}, crit rolled per hit. Misses are not counted.`)}</p></div></div>
+          ? tr(`HP ${n0(hp)}. Tính từ phân bố damage: mỗi hit roll 1 lần, crit tính riêng từng hit${missNote}`, `HP ${n0(hp)}. From the damage distribution: one roll per hit, crit rolled per hit${missNote}`)
+          : tr(`HP ${n0(hp)}. Tính từ phân bố damage: mỗi hit roll 2 lần${m.parts.length > 1 ? `, ${n0(m.parts[0]!.p * 100)}% là chém và ${n0(m.parts[1]!.p * 100)}% là đâm` : ""}, crit tính riêng từng hit${missNote}`, `HP ${n0(hp)}. From the damage distribution: two rolls per hit${m.parts.length > 1 ? `, ${n0(m.parts[0]!.p * 100)}% swings and ${n0(m.parts[1]!.p * 100)}% stabs` : ""}, crit rolled per hit${missNote}`)}</p></div></div>
       <div class="meters" role="list">
         ${curve.casts.map((k, i) => {
           const p = curve.p[i]!;
@@ -786,7 +813,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
           ${before.range && after.range ? `<tr><th scope="row">ATTACK</th><td class="num">${before.range.min} – ${before.range.max}</td><td class="num">${after.range.min} – ${after.range.max}</td><td class="num">${delta(after.range.max - before.range.max, signed(after.range.max - before.range.max, 0), "up")}</td></tr>` : ""}
           ${row(tr("Damage mỗi hit (kỳ vọng)", "Damage per hit (expected)"), before.perHit, after.perHit, n0, "up")}
           ${row(tr("Số lần để hạ (90%)", "Casts to kill (90%)"), before.casts90, after.casts90, n0, "down")}
-          ${row(tr("Số lần chắc chắn hạ", "Casts that always kill"), before.castsSure, after.castsSure, n0, "down")}
+          ${before.hit < 1 || after.hit < 1 ? row(tr("Tỉ lệ trúng", "Hit chance"), before.hit * 100, after.hit * 100, n1, "up", "%") : row(tr("Số lần chắc chắn hạ", "Casts that always kill"), before.castsSure, after.castsSure, n0, "down")}
           <tr><th scope="row">${esc(tr(`Xác suất hạ trong ${target} lần`, `Chance to kill in ${target} ${target === 1 ? "cast" : "casts"}`))}</th><td class="num">${prob(before.pTarget)}</td><td class="num">${prob(after.pTarget)}</td><td class="num">${delta(after.pTarget - before.pTarget, `${signed((after.pTarget - before.pTarget) * 100, 1)} ${tr("điểm %", "pts")}`, "up")}</td></tr>
         </tbody>
       </table></div>` : ""}
@@ -805,10 +832,12 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
 
   paint(el, `
     ${head(kpis)}
+    ${accNotice}
     ${apCard}
     ${res.warnings.length ? `<div class="notice warn"><span class="ic">!</span><ul>${res.warnings.map((w) => `<li>${esc(tx(w))}</li>`).join("")}</ul></div>` : ""}
     ${curveCard}
     ${missing.length ? `<div class="notice"><span class="ic">i</span><div><p>${tr("Có trong game nhưng chưa tính vào các số ở đây:", "In the game, but not in these numbers:")}</p><ul>${missing.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>` : ""}
+    ${levelCard({ data, c, mob, monster, rs, spec, main: mainStat(currentJob()), magic: isMagicJob(), group: ["Warrior", "Magician", "Bowman", "Thief"][Math.floor(state.jobId / 100) - 1] ?? "", target, mp: a.mpCost })}
     ${convCard}
     ${compareCard}
     ${details}

@@ -38,7 +38,7 @@ export function skillBuffAt(s: SkillData, level: number): { pad: number; mad: nu
   return { pad: lv?.indiePad ?? 0, mad: lv?.indieMad ?? 0 };
 }
 
-export interface BuffTotals { pad: number; mad: number; parts: Array<{ name: string; pad: number; mad: number }> }
+export interface BuffTotals { pad: number; mad: number; acc: number; parts: Array<{ name: string; pad: number; mad: number }> }
 
 export function buffTotals(defs: BuffSkillDef[], items: BuffItem[], chosenSkills: Record<string, number>, chosenItems: number[]): BuffTotals {
   const parts: BuffTotals["parts"] = [];
@@ -50,14 +50,15 @@ export function buffTotals(defs: BuffSkillDef[], items: BuffItem[], chosenSkills
   }
   // one shared slot for ordinary consumables: the last one chosen counts
   let slot: BuffItem | undefined;
+  let acc = 0;
   for (const id of chosenItems) {
     const it = items.find((x) => x.id === id);
     if (!it) continue;
-    if (it.stacks) parts.push({ name: it.name, pad: it.pad, mad: it.mad });
+    if (it.stacks) { parts.push({ name: it.name, pad: it.pad, mad: it.mad }); acc += it.acc; }
     else slot = it;
   }
-  if (slot) parts.push({ name: slot.name, pad: slot.pad, mad: slot.mad });
-  return { pad: parts.reduce((t, p) => t + p.pad, 0), mad: parts.reduce((t, p) => t + p.mad, 0), parts };
+  if (slot) { parts.push({ name: slot.name, pad: slot.pad, mad: slot.mad }); acc += slot.acc; }
+  return { acc, pad: parts.reduce((t, p) => t + p.pad, 0), mad: parts.reduce((t, p) => t + p.mad, 0), parts };
 }
 
 /** Pick or unpick an item; picking an ordinary consumable drops the other ordinary one. */

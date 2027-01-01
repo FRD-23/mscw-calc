@@ -120,6 +120,7 @@ const SKILL_OVERRIDES: Ruleset["skillOverrides"] = {
   },
   "4001002": { action: "stab" }, // Double Stab
   "4201003": { action: "stab" }, // Savage Blow
+  "4201002": { action: "swing" }, // Steal: NiaDB lists a fixed W of 1.0 for daggers
   "1101005": { action: "mixed" }, "1201005": { action: "mixed" }, "1301005": { action: "mixed" }, // Rush
   "1101000": { note: PROC }, "1201000": { note: PROC }, "3101000": { note: PROC }, "3201000": { note: PROC },
   "1101001": { action: "swing", note: PROC }, "1201001": { action: "swing", note: PROC },

@@ -4,7 +4,7 @@ import { castsAtConfidence, computeAttack, getRuleset, hitModel } from "../engin
 import type { GameData } from "../data";
 import { tr } from "../i18n";
 import { buildReady, currentJob, currentMonster, currentSkill, currentSpec, missingFields, state, toCharacter, toMonster } from "./calc";
-import { esc, iconOf, n0, shortDate, timeAgo } from "./dom";
+import { esc, iconOf, n0, prob, shortDate, timeAgo } from "./dom";
 
 export type GoTo = (tab: "calc" | "planner" | "monsters" | "formulas" | "patches" | "sources" | "about") => void;
 
@@ -25,7 +25,7 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
       quick = `
         <div class="kpis" style="margin-top:12px">
           <div class="kpi"><span class="label">${tr("Damage mỗi hit", "Damage per hit")}</span><span class="value">${n0(r.main.perHit.expected)}</span><span class="sub">${esc(skill?.name ?? tr("Đánh thường", "Basic attack"))}</span></div>
-          <div class="kpi accent"><span class="label">${tr(`Hạ ${monster.name}`, `To kill ${monster.name}`)}</span><span class="value">${casts}<small>${tr("lần", casts === 1 ? "cast" : "casts")}</small></span><span class="sub">${tr("9/10 con", "9 in 10 kills")}</span></div>
+          <div class="kpi accent"><span class="label">${tr(`Hạ ${monster.name}`, `To kill ${monster.name}`)}</span><span class="value">${Number.isFinite(casts) ? `${casts}<small>${tr("lần", casts === 1 ? "cast" : "casts")}</small>` : tr("trượt", "misses")}</span><span class="sub">${tr("9/10 con", "9 in 10 kills")}${r.main.hitRate < 1 ? ` · ${tr(`trúng ${prob(r.main.hitRate)}`, `${prob(r.main.hitRate)} hit`)}` : ""}</span></div>
         </div>`;
     }
   }

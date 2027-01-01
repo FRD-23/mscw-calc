@@ -163,7 +163,7 @@ export function renderFormulas(root: HTMLElement, data: GameData): void {
 
   const sections: Array<[string, string]> = [
     ["f-phys", tr("Damage vật lý", "Physical damage")], ["f-magic", tr("Damage phép", "Magic damage")], ["f-mob", tr("Phía quái", "Monster side")],
-    ["f-kill", tr("Số lần để hạ", "Casts to kill")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
+    ["f-kill", tr("Số lần để hạ", "Casts to kill")], ["f-acc", tr("Đánh trúng, EXP", "Hit chance, EXP")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
     ["f-scroll", tr("Sớ", "Scrolls")], ["f-recs", tr("Ưu tiên đồ", "Gear priorities")], ["f-unknown", tr("Chưa chắc", "Unsure")],
   ];
 
@@ -184,7 +184,7 @@ M   = (Mastery / 10 + 0.1) × 0.7       → mastery 10 = 0.77, ${tr("chưa có",
         <li>${tr("<b>AP</b> = Attack Power từ buff và thuốc (Rage, Warrior Potion…) và từ Claw Mastery. Nó cộng ở đây, không cộng vào W.ATK.", "<b>AP</b> = Attack Power from buffs and potions (Rage, Warrior Potion…) and from Claw Mastery. It is added here, not to W.ATK.")}</li>
         <li>${tr("Mỗi hit gồm <b>2 lần roll độc lập</b>: một trong khoảng 0.8–1.0, một cho mastery. Vì vậy damage dồn về giữa, không chia đều từ min tới max.", "Each hit is <b>two independent rolls</b>: one in 0.8–1.0 and one for mastery. So damage bunches toward the middle instead of spreading evenly from min to max.")}</li>
         <li>${tr("Đánh cận bằng vũ khí tầm xa (quái áp sát, Power Knockback): W = 1.0 và mẫu số 300 thay cho 100.", "Ranged weapons hitting up close (monster on top of you, Power Knockback): W = 1.0 and divisor 300 instead of 100.")}</li>
-        <li>${tr("Vũ khí cận chiến có hai kiểu đánh: mỗi đòn có <b>60% là chém, 40% là đâm</b> (NiaDB), mỗi kiểu một hệ số W. Vài skill cố định: Double Stab, Savage Blow, Final Attack: Spear luôn đâm; Final Attack: Axe, Blunt, Polearm luôn chém; Rush dùng số ở giữa.", "Melee weapons attack in two ways: each attack is <b>a swing 60% of the time and a stab 40%</b> (NiaDB), each with its own W. Some skills are fixed: Double Stab, Savage Blow and Final Attack: Spear always stab; Final Attack: Axe, Blunt and Polearm always swing; Rush uses the midpoint.")}</li>
+        <li>${tr("Vũ khí cận chiến có hai kiểu đánh: mỗi đòn có <b>60% là chém, 40% là đâm</b> (NiaDB), mỗi kiểu một hệ số W. Vài skill cố định: Double Stab, Savage Blow, Final Attack: Spear luôn đâm; Steal, Final Attack: Axe, Blunt, Polearm luôn chém; Rush dùng số ở giữa.", "Melee weapons attack in two ways: each attack is <b>a swing 60% of the time and a stab 40%</b> (NiaDB), each with its own W. Some skills are fixed: Double Stab, Savage Blow and Final Attack: Spear always stab; Steal and Final Attack: Axe, Blunt and Polearm always swing; Rush uses the midpoint.")}</li>
         <li>${tr("Dải <b>ATTACK</b> trong bảng nhân vật = MIN–MAX của đánh thường, làm tròn xuống; vũ khí vừa chém vừa đâm thì lấy từ MIN thấp nhất tới MAX cao nhất. Đã khớp đúng với game: 637–815 (DEX 312, STR 40, W.ATK 83, nỏ W = 2.7) và 585–747 (DEX 304, W = 2.5 trước 9/12).", "The <b>ATTACK</b> range in the stat window = basic attack MIN–MAX, rounded down; for weapons that swing and stab, the lowest MIN to the highest MAX. It matches the game exactly: 637–815 (DEX 312, STR 40, W.ATK 83, crossbow W = 2.7) and 585–747 (DEX 304, W = 2.5 before Dec 9).")}</li>
       </ul>
       <p>${tr("Build của bạn", "Your build")}: ${esc(currentJob().label)}, ${esc(rs.weapons[myChar.weapon].label)}, mastery ${myChar.masteryLevel} → M = ${n2(masteryFactor(myChar.masteryLevel, rs))}.</p>
@@ -218,7 +218,22 @@ MIN = S × ${tr("Phép tổng", "Magic total")} × (1 + INT × M / 125)</pre>
         <li>${tr("Xác suất hạ trong N lần dùng = xác suất tổng damage của N lần ≥ HP. Trang tính <b>chính xác</b> bằng cách cộng dồn phân bố damage từng hit (crit roll riêng mỗi hit), không ước lượng bằng trung bình.", "Chance to kill within N casts = chance that N casts total at least the HP. The page computes it <b>exactly</b> by adding up the per-hit damage distribution (crit rolled per hit), not from averages.")}</li>
         <li>${tr("“Chắc chắn” = N × damage thấp nhất ≥ HP (không cần crit). “9/10 lần” và “một nửa” dùng phân bố.", "“Always” = N × the lowest damage ≥ HP (no crit needed). “9 in 10” and “half” use the distribution.")}</li>
         <li>${tr("Kế hoạch sớ tìm cách ép làm tăng <b>tỉ lệ hạ quái trong số lần dùng bạn chọn</b>, rồi mới xét tới mốc “luôn chết”.", "The scroll planner looks for the scrolls that raise <b>the chance to kill within the casts you picked</b>, and only then for “always”.")}</li>
-        <li>${tr("Chưa tính tỉ lệ trượt (accuracy vs avoid).", "Misses (accuracy vs avoid) are not included yet.")}</li>
+        <li>${tr("Mỗi hit trượt tính là 0 damage và vẫn tốn một lần dùng. Mỗi hit roll trúng/trượt riêng.", "A missed hit counts as 0 damage and still uses the cast. Each hit rolls hit or miss on its own.")}</li>
+      </ul>
+    </section>
+
+    <section id="f-acc">
+      <h3>${tr("Đánh trúng, level và EXP", "Hit chance, level and EXP")}</h3>
+      <pre>${tr("Gốc", "Base")} = 1.2 × DEX + 2 × level + 0.6 × LUK   ${tr("(Magician: INT thay DEX)", "(Magicians: INT instead of DEX)")}
+ACC  = ${tr("Gốc", "Base")} / k + c                       Warrior /2.5 +10 · Bowman /4.8 +20 · Thief /4 +15 · Magician /5.1 +20
+A    = ACC × 100 / (10 × L + 255)         ${tr("L = số level quái hơn bạn (0 nếu bạn cao hơn)", "L = levels the monster has over you (0 if you are higher)")}
+f    = 0.15 + 0.20 / (1 + e^((A − AVOID) / 12))
+${tr("trúng", "hit")} = (1 + f − AVOID / A) / (2f)        ${tr("giới hạn 0–100%", "kept within 0–100%")}</pre>
+      <ul>
+        <li>${tr("ACC trên cộng thêm ACC từ đồ và skill. Nhập ACC trong bảng nhân vật thì web tự tách phần đó ra, để khi level hay DEX đổi vẫn đúng.", "Gear and skill ACC add to this. When you enter ACC from the stat window the page separates that part, so it stays right as level or DEX changes.")}</li>
+        <li>${tr("Mỗi level: +5 AP, thêm ACC, và bớt chênh level (ảnh hưởng cả damage lẫn đánh trúng).", "Each level: +5 AP, more ACC, and a smaller level gap (which affects both damage and hit chance).")}</li>
+        <li>${tr("EXP lên cấp (L = level hiện tại): 6–50: q = ⌊L²/3⌋, (q + 19) × q; 51–89: × 1.0548 mỗi level; 90–99: × 2.1 mỗi level; tối đa 100.", "EXP per level (L = current level): 6–50: q = ⌊L²/3⌋, (q + 19) × q; 51–89: × 1.0548 a level; 90–99: × 2.1 a level; cap 100.")}</li>
+        <li>${tr("Nguồn", "Sources")}: <a href="https://meowdb.com/msclassic/formulas" target="_blank" rel="noopener">NiaDB</a>, <a href="https://ms-classic.com/tools/formulas" target="_blank" rel="noopener">ms-classic.com</a>. ${tr("Đây là công thức cộng đồng đo được, Nexon chưa công bố.", "Community-measured formulas; Nexon has not published them.")}</li>
       </ul>
     </section>
 

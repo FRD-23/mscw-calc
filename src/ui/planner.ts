@@ -146,6 +146,7 @@ function question(data: GameData): { job: PlanJob; rest: Pick<Computed, "scrolls
   const magic = spec.skill?.kind === "magic";
   const m = hitModel(char, monster, rs, spec);
   if (!m) return tr("Đòn đánh này chưa tính được (xem tab Tính damage).", "This attack cannot be computed yet (see the Damage tab).");
+  if (m.hitRate <= 0) return tr("Bạn chưa đánh trúng được con này nên ép sớ tấn công chưa có ích. Cần thêm ACC hoặc level (xem tab Tính damage).", "You cannot hit this monster yet, so attack scrolls do not help. You need more ACC or levels (see the Damage tab).");
   const scrolls = relevantScrolls(data.scrolls, char, rs, magic, plan.npc) as ScrollData[];
   const prices = getPrices();
   const missing = new Set<string>();
@@ -585,7 +586,7 @@ function notesCard(v: Computed, axis: string): string {
         <li>${tr("“Nên dừng ở đây”: sau điểm đó, mỗi phần trăm thêm đắt lên nhanh.", "“Stop here”: past that point each further percent gets dear quickly.")}</li>
         ${w.length ? `<li>${tr("Quy đổi ở mốc này", "Conversions at this goal")}: ${w.map(([k, x]) => `1 ${axis} ≈ ${n1(1 / x)} ${GAIN_LABEL[k] ?? k}`).join(" · ")}.</li>` : ""}
         <li>${tr("Mỗi slot chọn sớ theo kết quả các lần trước. Sớ trượt vẫn mất slot. Sớ Chaos bị loại vì nổ đồ là mất hết chỉ số đã ép trên món đó.", "Each slot picks its scroll from the results so far. A failed scroll still uses the slot. Chaos scrolls are left out because a destroyed item loses everything scrolled on it.")}</li>
-        <li>${tr("Chưa tính đánh trượt: quái cao level hơn bạn nhiều thì thực tế thấp hơn số ở đây.", "Misses are not counted: against monsters well above your level the real share is lower.")}</li>
+        <li>${tr("Đã tính đánh trượt theo ACC ở tab Tính damage. Sớ DEX cộng cả ACC nên được tính phần đó. Chưa xét sớ Accuracy.", "Misses are counted from the ACC in the Damage tab. DEX scrolls also add ACC, which is included. Accuracy scrolls are not considered.")}</li>
         <li>${tr(`Giá: median giá bán gần đây từ maplestory-classic.com (tự cập nhật mỗi ngày), cộng giá nhập tay còn mới (trong ${STALE_DAYS} ngày). Tỉ lệ sớ theo dữ liệu client (OSMS) và NiaDB.`, `Prices: median of recent sales from maplestory-classic.com (updated daily), plus hand-typed prices that are still fresh (within ${STALE_DAYS} days). Scroll rates from the client data (OSMS) and NiaDB.`)}</li>
       </ul>
     </div>`;

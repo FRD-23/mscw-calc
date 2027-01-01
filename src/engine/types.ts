@@ -122,6 +122,15 @@ export interface CharacterInput {
   critRatePct: number; // character window CRIT. RATE, e.g. 31
   critDamagePct: number; // character window CRIT. DAMAGE, e.g. 157 (crit hits deal 157%)
   attackPower?: number; // flat AP buffs (Steal, Rage...), default 0
+  accuracy?: AccuracyRule; // missing = attacks never miss
+}
+
+/** Accuracy = floor((1.2 × main + 2 × level + 0.6 × LUK) / div + add) + bonus. */
+export interface AccuracyRule {
+  main: "DEX" | "INT"; // INT for Magicians
+  div: number;
+  add: number;
+  bonus: number; // from gear, skills and potions
 }
 
 export interface MonsterInput {

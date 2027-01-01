@@ -515,3 +515,15 @@ td.maps { min-width: 240px; }
   .btn, .btn.small, .chip, .seg button, .field input, .field select, input.price, .buff .lv input, .lang button { min-height: 44px; }
   .btn-link { padding: 6px 0; }
 }
+
+/* ---- level: what to hunt, weapons by level */
+.picks { margin-bottom: 16px; }
+.picks .hint, .wsteps + .hint { margin-top: 8px; }
+.picks h3 { margin: 0 0 8px; }
+.pick-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.pick { display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.pick:hover { border-color: var(--brand); }
+.pick small { display: block; color: var(--ink-2); font-size: .8rem; }
+@media (max-width: 560px) { .pick-row { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 4px; } .pick { flex: 0 0 230px; scroll-snap-align: start; } }
+.wsteps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: .93rem; }
+.wsteps li { display: flex; gap: 8px; align-items: flex-start; }

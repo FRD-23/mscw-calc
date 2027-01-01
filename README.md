@@ -12,6 +12,7 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 |---|---|
 | `src/engine/` | Engine tính toán, TypeScript thuần (không DOM): công thức, ruleset theo patch, đòn đánh vs quái, so sánh nâng cấp |
 | `src/engine/killchance.ts` | Xác suất hạ quái trong N lần: cộng dồn chính xác phân bố damage từng hit (2 lần roll, crit riêng từng hit) |
+| `src/engine/leveling.ts` | Bảng EXP lên cấp, nhân vật sau N level |
 | `src/engine/planner.ts` | Kế hoạch sớ: tìm cách ép làm tăng tỉ lệ hạ quái trong N lần nhiều nhất cho mỗi meso (quy hoạch động theo slot, sớ trượt vẫn mất slot), rồi kiểm lại bằng công thức đầy đủ |
 | `src/ui/planner-worker.ts` | Chạy phần tìm kế hoạch ở luồng riêng để trang không bị đứng |
 | `src/ui/` | Giao diện: Tính damage, Kế hoạch sớ, Quái, Công thức, Patch notes, Nguồn |
@@ -23,7 +24,7 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 | `public/data/` | Dữ liệu web dùng (do script sync tạo) |
 | `data/` | Trạng thái sync + bản gốc OSMS để lần sau chỉ tải phần thay đổi |
 | `tests/` | Golden test (dải ATTACK trong game), property test. `tests/data/` kiểm dữ liệu đang dùng thật (`npm run test:data`) |
-| `.github/workflows/sync-deploy.yml` | Tự đồng bộ 2 lần mỗi ngày + nút "Run workflow", test, build, đưa lên GitHub Pages và Cloudflare Pages |
+| `.github/workflows/sync-deploy.yml` | Tự đồng bộ mỗi ngày + nút "Run workflow", test, build, đưa lên GitHub Pages và Cloudflare Pages |
 
 ## Đưa lên GitHub Pages (một lần)
 
@@ -32,7 +33,7 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 3. Vào tab **Actions → Sync data & deploy → Run workflow** để chạy lần đầu.
 4. Trang sẽ có ở `https://<tên-github>.github.io/<tên-repo>/`.
 
-Sau đó workflow tự chạy hai lần mỗi ngày (8:17 và 20:17 giờ Việt Nam). Sau mỗi patch có thể bấm **Run workflow** để cập nhật ngay.
+Sau đó workflow tự chạy theo lịch 4 lần mỗi ngày (2:17, 8:17, 14:17, 20:17 giờ Việt Nam). GitHub hay chạy trễ hoặc bỏ bớt lượt khi bận, nên để dư lượt; không có gì mới thì lượt đó không đổi gì. Sau mỗi patch có thể bấm **Run workflow** để cập nhật ngay.
 
 Khi có trục trặc:
 
@@ -69,4 +70,4 @@ Nexon thường không công bố hệ số (ví dụ patch 9/12 chỉ ghi "nỏ
 
 ## Giá chợ tự động
 
-`scripts/sync-market.mjs` tải file công khai `https://maplestory-classic.com/market.json` hai lần mỗi ngày (GitHub Actions, 01:17 và 13:17 UTC), giữ các dòng sớ, ghép theo tên sang ID sớ và ghi `public/data/market.json`. Tải lỗi, file sai định dạng hoặc giá nhảy bất thường thì giữ bản cũ. Trên web, giá chợ là cột "Giá chợ (tự động)"; giá nhập tay trong `src/prices.json` cũ hơn 7 ngày so với giá chợ thì không tính vào trung bình. Chạy tay: `npm run sync:market` (hoặc `MARKET_FILE=đường/dẫn.json npm run sync:market` với bản tải sẵn).
+`scripts/sync-market.mjs` tải file công khai `https://maplestory-classic.com/market.json` khoảng một lần mỗi ngày (GitHub Actions; bản đang có chưa quá 23 giờ thì không tải), giữ các dòng sớ, ghép theo tên sang ID sớ và ghi `public/data/market.json`. Tải lỗi, file sai định dạng hoặc giá nhảy bất thường thì giữ bản cũ. Trên web, giá chợ là cột "Giá chợ (tự động)"; giá nhập tay trong `src/prices.json` cũ hơn 7 ngày so với giá chợ thì không tính vào trung bình. Chạy tay: `npm run sync:market` (hoặc `MARKET_FILE=đường/dẫn.json npm run sync:market` với bản tải sẵn).

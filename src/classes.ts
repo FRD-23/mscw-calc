@@ -1,4 +1,4 @@
-import type { WeaponType } from "./engine";
+import type { AccuracyRule, WeaponType } from "./engine";
 import type { SkillData } from "./data";
 
 export interface JobDef {
@@ -71,6 +71,19 @@ export function skillFitsWeapon(s: SkillData, weapon: WeaponType): boolean {
 /** The attack skills this job can use with this weapon. */
 export function attackSkillsFor(job: JobDef, skills: SkillData[], weapon: WeaponType): SkillData[] {
   return skills.filter((s) => s.attack && job.line.includes(s.jobId) && skillFitsWeapon(s, weapon));
+}
+
+/** How a class turns level and stats into Accuracy (NiaDB formulas). */
+export function accuracyRule(job: JobDef): Pick<AccuracyRule, "main" | "div" | "add"> {
+  if (job.id >= 400) return { main: "DEX", div: 4, add: 15 };
+  if (job.id >= 300) return { main: "DEX", div: 4.8, add: 20 };
+  if (job.id >= 200) return { main: "INT", div: 5.1, add: 20 };
+  return { main: "DEX", div: 2.5, add: 10 };
+}
+
+/** The stat a class puts its points in. */
+export function mainStat(job: JobDef): "STR" | "DEX" | "INT" | "LUK" {
+  return job.id >= 400 ? "LUK" : job.id >= 300 ? "DEX" : job.id >= 200 ? "INT" : "STR";
 }
 
 export const isMage = (job: JobDef): boolean => job.id >= 200 && job.id < 300;

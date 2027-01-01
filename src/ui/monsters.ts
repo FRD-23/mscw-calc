@@ -1,8 +1,8 @@
-import { castsAtConfidence, computeAttack, getRuleset, hitModel, meanCasts, resolveOverride } from "../engine";
+import { castsAtConfidence, computeAttack, expToNext, getRuleset, hitModel, meanCasts, resolveOverride } from "../engine";
 import { specialMonsterIds, type GameData, type Monster } from "../data";
 import { tr } from "../i18n";
 import { buildReady, currentSkill, currentSpec, setState, state, toCharacter, toMonster } from "./calc";
-import { compact, elementTag, esc, iconOf, n0, n1 } from "./dom";
+import { compact, elementTag, esc, iconOf, n0, n1, prob } from "./dom";
 import { on, paint, rerenderSoon } from "./paint";
 import { saveView, view } from "./view";
 
@@ -25,7 +25,7 @@ let panelOpen = saved?.open ?? false; // phones: the filters are unfolded
 const ELEMENTS = ["Fire", "Ice", "Lightning", "Poison", "Holy"];
 const regionOf = (map: string) => map.split(":")[0]!.trim();
 
-interface Row { m: Monster; best: number; worst: number; c90: number; mean: number; expPerCast: number }
+interface Row { m: Monster; best: number; worst: number; c90: number; mean: number; expPerCast: number; hit: number }
 // Exact maths per monster: cached per build, so typing in the search box stays instant.
 let cache: { key: string; rows: Map<number, Row | null> } | null = null;
 
@@ -61,7 +61,7 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
       // Later targets of a piercing skill take less, so they last longer.
       let kills = ov.pierce ? 0 : hits / mean;
       if (ov.pierce) for (let i = 0; i < hits; i++) kills += 1 / (i === spec.targetIndex ? mean : meanCasts(hitModel(c, mob, rs, { ...spec, targetIndex: i })!, m.hp));
-      row = { m, ...r.main.castsToKill, c90: castsAtConfidence(model, m.hp, 0.9), mean, expPerCast: m.exp * kills };
+      row = { m, ...r.main.castsToKill, c90: castsAtConfidence(model, m.hp, 0.9), mean, expPerCast: m.exp * kills, hit: model.hitRate };
     }
     cache!.rows.set(m.id, row);
     return row;
@@ -96,6 +96,13 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
     const active = k === sortKey;
     return `<th scope="col"${num ? ' class="num"' : ""}${active ? ` aria-sort="${sortDir === 1 ? "ascending" : "descending"}"` : ""}><button type="button" class="sort" data-sort="${k}">${label}${active ? `<span aria-hidden="true">${sortDir === 1 ? "▲" : "▼"}</span>` : ""}</button></th>`;
   };
+  // What to hunt at this level: ordinary monsters around it, most EXP per cast first.
+  const need = myLevel ? expToNext(myLevel) : null;
+  const picks = !ready || !myLevel ? [] : all
+    .filter((m) => !m.isBoss && !special.has(m.id) && m.exp > 0 && m.level >= myLevel - 20 && m.level <= myLevel + 10)
+    .map((m) => ({ m, k: numbers(m) }))
+    .filter((x): x is { m: Monster; k: Row } => !!x.k && x.k.hit > 0)
+    .sort((a, b) => b.k.expPerCast - a.k.expPerCast).slice(0, 5);
   const few = (n: number) => (n < 1e4 ? n0(n) : compact(n)); // training dummies take a million casts
   const skillName = esc(skill?.name ?? tr("đánh thường", "basic attack"));
   const toggle = (id: string, checked: boolean, label: string, cls = "") => `<label class="opt adv${cls}"><input type="checkbox" id="${id}" ${checked ? "checked" : ""}>${label}</label>`;
@@ -104,8 +111,13 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
   <div class="card">
     <div class="card-head"><div><h2>${tr("Quái", "Monsters")}</h2>
       <details class="howto"><summary>${tr("Cách đọc “Số lần” và “EXP / lần dùng”", "How to read “Casts” and “EXP / cast”")}</summary>
-        <p class="desc">${tr(`Tính bằng <b>${skillName}</b> với nhân vật hiện tại. <b>Số lần</b>: số lần dùng để hạ 9/10 con, trong ngoặc là may nhất – xui nhất. <b>EXP / lần dùng</b>: EXP chia số lần dùng trung bình để hạ${maxTargets > 1 ? `; skill này trúng tới ${maxTargets} con, chọn số con trúng ở ô “Trúng mỗi lần”` : ""}. Chưa tính đánh trượt và thời gian đi lại. Bấm một con để mở trong tab Tính damage.`, `Worked out with <b>${skillName}</b> and your current character. <b>Casts</b>: casts that kill 9 in 10, with luckiest – unluckiest in brackets. <b>EXP / cast</b>: EXP divided by the average casts per kill${maxTargets > 1 ? `; this skill hits up to ${maxTargets} monsters, set how many under “Hit per cast”` : ""}. Misses and walking time are not counted. Click a monster to open it in the Damage tab.`)}</p></details></div></div>
+        <p class="desc">${tr(`Tính bằng <b>${skillName}</b> với nhân vật hiện tại. <b>Số lần</b>: số lần dùng để hạ 9/10 con, số nhỏ bên dưới là may nhất – xui nhất, hoặc tỉ lệ đánh trúng nếu bạn có thể trượt. <b>EXP / lần dùng</b>: EXP chia số lần dùng trung bình để hạ${maxTargets > 1 ? `; skill này trúng tới ${maxTargets} con, chọn số con trúng ở ô “Trúng mỗi lần”` : ""}. Chưa tính thời gian đi lại. Bấm một con để mở trong tab Tính damage.`, `Worked out with <b>${skillName}</b> and your current character. <b>Casts</b>: casts that kill 9 in 10, with luckiest – unluckiest below, or your chance to hit if you can miss. <b>EXP / cast</b>: EXP divided by the average casts per kill${maxTargets > 1 ? `; this skill hits up to ${maxTargets} monsters, set how many under “Hit per cast”` : ""}. Walking time is not counted. Click a monster to open it in the Damage tab.`)}</p></details></div></div>
     ${ready ? "" : `<div class="notice warn" style="margin-bottom:12px"><span class="ic">!</span><p>${tr("Chưa có nhân vật nên cột Số lần và EXP / lần dùng để trống. Nhập ở tab Tính damage.", "No character yet, so Casts and EXP / cast are empty. Enter one in the Damage tab.")} <button type="button" class="btn-link" id="to-calc">${tr("Mở tab Tính damage", "Open the Damage tab")}</button></p></div>`}
+    ${picks.length ? `<section class="picks" aria-label="${esc(tr("Gợi ý farm", "What to hunt"))}">
+      <h3>${tr(`Đáng farm ở Lv ${myLevel}`, `Worth hunting at Lv ${myLevel}`)}</h3>
+      <div class="pick-row">${picks.map(({ m, k }) => `<button type="button" class="pick" data-pick="${m.id}">${iconOf(m, 40)}<span><b>${esc(m.name)}</b><small>Lv ${m.level} · ${n1(k.expPerCast)} ${tr("EXP / lần", "EXP / cast")}</small>${need ? `<small>${tr(`${n0(Math.ceil(need / m.exp))} con lên Lv ${myLevel! + 1}`, `${n0(Math.ceil(need / m.exp))} kills to Lv ${myLevel! + 1}`)}</small>` : ""}${k.hit < 1 ? `<small>${tr(`trúng ${prob(k.hit)}`, `${prob(k.hit)} hit`)}</small>` : ""}</span></button>`).join("")}</div>
+      <p class="hint">${tr("Xếp theo EXP mỗi lần dùng, quái từ 20 level dưới tới 10 level trên bạn. Map đông hay vắng thì web không biết.", "By EXP per cast, monsters from 20 levels below to 10 above you. The page does not know how crowded a map is.")}</p>
+    </section>` : ""}
     <form class="filters${panelOpen ? " open" : ""}" role="search" aria-label="${esc(tr("Lọc quái", "Filter monsters"))}" onsubmit="return false">
       <label class="f grow"><span class="lab">${tr("Tìm", "Search")}</span><input type="search" id="q" placeholder="${esc(tr("Tên quái hoặc map…", "Monster or map name…"))}" value="${esc(query)}"></label>
       <button type="button" class="tgl more-btn" id="more" aria-expanded="${panelOpen}">${tr("Bộ lọc", "Filters")}<span class="n">${filtersOn || ""}</span><svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
@@ -129,8 +141,8 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
         <tr data-id="${m.id}" class="${m.id === state.monsterId ? "sel" : ""}" tabindex="0">
           <td class="name"><span class="namecell">${iconOf(m, 32)}<span>${esc(m.name)}${m.isBoss ? ` <span class="tag warn">Boss</span>` : ""}${special.has(m.id) ? ` <span class="tag" data-tip="${esc(tr("Không gặp ở map thường: bản trong PQ hoặc map đặc biệt, boss được triệu hồi, quái sự kiện hoặc quái thử", "Not met on ordinary maps: a party-quest or special-map copy, a summoned boss, an event or a test monster"))}">${tr("đặc biệt", "special")}</span>` : ""}<small class="sub">Lv ${m.level} · HP ${n0(m.hp)}</small></span></span></td>
           <td class="num">${m.level}</td><td class="num">${n0(m.hp)}</td><td class="num">${m.wdef}</td><td class="num">${m.mdef}</td><td class="num">${m.eva}</td><td class="num">${n0(m.exp)}</td>
-          <td class="num">${k ? `<b>${few(k.c90)}</b>${k.best === k.worst ? "" : `<span class="range">${few(k.best)}–${few(k.worst)}</span>`}` : "–"}</td>
-          <td class="num">${k ? `<span data-tip="${esc(hits > 1 ? tr(`${n0(m.exp)} EXP, trúng ${hits} con mỗi lần, con đầu cần trung bình ${n1(k.mean)} lần`, `${n0(m.exp)} EXP, ${hits} monsters hit per cast, the first takes ${n1(k.mean)} casts on average`) : tr(`${n0(m.exp)} EXP ÷ trung bình ${n1(k.mean)} lần dùng để hạ`, `${n0(m.exp)} EXP ÷ ${n1(k.mean)} casts per kill on average`))}">${n1(k.expPerCast)}</span>` : "–"}</td>
+          <td class="num">${!k ? "–" : k.hit <= 0 ? `<span class="range">${tr("không trúng", "no hits")}</span>` : `<b>${few(k.c90)}</b>${k.hit < 1 ? `<span class="range">${tr(`trúng ${prob(k.hit)}`, `${prob(k.hit)} hit`)}</span>` : k.best === k.worst ? "" : `<span class="range">${few(k.best)}–${few(k.worst)}</span>`}`}</td>
+          <td class="num">${k && k.hit > 0 ? `<span data-tip="${esc(hits > 1 ? tr(`${n0(m.exp)} EXP, trúng ${hits} con mỗi lần, con đầu cần trung bình ${n1(k.mean)} lần`, `${n0(m.exp)} EXP, ${hits} monsters hit per cast, the first takes ${n1(k.mean)} casts on average`) : tr(`${n0(m.exp)} EXP ÷ trung bình ${n1(k.mean)} lần dùng để hạ`, `${n0(m.exp)} EXP ÷ ${n1(k.mean)} casts per kill on average`))}">${n1(k.expPerCast)}</span>` : "–"}</td>
           <td class="els">${Object.entries(m.elements).map(([e, v]) => elementTag(e, v)).join(" ")}</td>
           <td class="maps">${esc(m.maps.slice(0, 2).join(" · "))}${m.maps.length > 2 ? ` <span class="muted">+${m.maps.length - 2}</span>` : ""}</td>
         </tr>`).join("")}
@@ -181,6 +193,7 @@ export function renderMonsters(root: HTMLElement, data: GameData, goToCalc: () =
     else { sortKey = k; sortDir = k === "exp" || k === "expPerCast" ? -1 : 1; }
     rerender();
   }));
+  root.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((b) => on(b, "click", () => { setState({ monsterId: Number(b.dataset.pick) }); goToCalc(); }));
   root.querySelectorAll<HTMLTableRowElement>("tbody tr[data-id]").forEach((row) => {
     const open = () => { setState({ monsterId: Number(row.dataset.id) }); goToCalc(); };
     on(row, "click", open);

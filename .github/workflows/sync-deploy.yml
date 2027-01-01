@@ -1,8 +1,10 @@
 name: Sync data & deploy
 
-# Runs twice a day, at 01:17 and 13:17 UTC (08:17 and 20:17 in Vietnam; the later
-# one is about an hour after maplestory-classic.com refreshes its market file),
-# on the "Run workflow" button, and on every push to main.
+# Asks to run four times a day, at 01:17, 07:17, 13:17 and 19:17 UTC (20:17 in Vietnam
+# is about an hour after maplestory-classic.com refreshes its market file), on the
+# "Run workflow" button, and on every push to main. GitHub starts scheduled runs
+# late, or skips some, when it is busy, hence the spare slots; a run that finds
+# nothing new downloads a 2 KB file and leaves the prices alone.
 #
 # A scheduled or manual run first updates the game data (OSMS) and the market
 # prices. The two are independent: if one cannot be downloaded or does not look
@@ -11,7 +13,7 @@ name: Sync data & deploy
 # an e-mail, while the site keeps working with what it had.
 on:
   schedule:
-    - cron: "17 1,13 * * *"
+    - cron: "17 1,7,13,19 * * *"
   workflow_dispatch:
     inputs:
       accept_big_changes:

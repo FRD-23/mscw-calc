@@ -23,7 +23,7 @@ const SCROLLS = path.join(ROOT, "public", "data", "scrolls.json");
 const REPORT = path.join(ROOT, "data", "sync-report.md");
 export const SOURCE_URL = "https://maplestory-classic.com/market.json";
 export const PAGE_URL = "https://maplestory-classic.com/market";
-const USER_AGENT = "mscw-calc-sync/0.1 (personal, non-commercial; twice a day; credits maplestory-classic.com)";
+const USER_AGENT = "mscw-calc-sync/0.1 (personal, non-commercial; about once a day; credits maplestory-classic.com)";
 const MIN_MATCHED = 30; // fewer matches than this means the format or the names changed
 const MAX_AGE_DAYS = 3;
 
@@ -96,11 +96,17 @@ async function report(line) {
   try { await appendFile(REPORT, `\n${line}\n`); } catch { /* no report file */ }
 }
 
+const REFRESH_HOURS = 23; // the source writes a new file once a day
+const ageHours = (file) => (Date.now() - Date.parse(file.updatedAt)) / 3600000;
 const tooOld = (file) => !file || Date.now() - Date.parse(file.updatedAt) > MAX_AGE_DAYS * 86400000;
 
 async function main() {
   let prev = null;
   try { prev = JSON.parse(await readFile(OUT, "utf8")); } catch { /* first run */ }
+  if (prev && !process.env.MARKET_FILE && ageHours(prev) < REFRESH_HOURS) {
+    await report(`- Market prices: still the newest (maplestory-classic.com ${prev.updatedAt}), nothing requested.`);
+    return;
+  }
   let arrived = false;
   try {
     const scrolls = JSON.parse(await readFile(SCROLLS, "utf8"));

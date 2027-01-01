@@ -28,7 +28,7 @@ export function renderAbout(root: HTMLElement, data: GameData, goSources: () => 
     <section>
       <h3>${tr("Chưa làm được", "What it cannot do yet")}</h3>
       <ul>
-        <li>${tr("Chưa tính tỉ lệ đánh trượt (accuracy với avoid của quái).", "Miss chance (accuracy vs avoid) is not modelled yet.")}</li>
+        <li>${tr("Tỉ lệ đánh trượt tính theo công thức cộng đồng (NiaDB) đo từ game, Nexon chưa công bố.", "Miss chance uses a community formula (NiaDB) fitted to in-game tests; Nexon has not published one.")}</li>
         <li>${tr("Kế hoạch sớ bỏ qua sớ Chaos (nổ đồ).", "The planner leaves out Chaos scrolls (they can destroy the item).")}</li>
         <li>${tr("Giá chợ là median giá bán gần đây của trang khác; giá thật lúc bạn mua có thể khác.", "Market prices are another site's median of recent sales; what you pay can differ.")}</li>
         <li>${tr("Chảy máu, bỏng, độc và skill giảm phòng thủ quái chưa cộng vào số; tab Tính damage ghi rõ khi nhân vật của bạn có các hiệu ứng này.", "Bleeds, burns, poison and defense debuffs are not in the numbers; the Damage tab says so when your character has them.")}</li>

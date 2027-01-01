@@ -5,7 +5,7 @@
 
 import {
   actionOdds, basicAction, critHitMultiplier, defenseMultiplier, elementMultiplier, expectedCritMultiplier, finalClamp,
-  hasAction, levelGapMultiplier, magicRange, physicalRange, pierceMultiplier, weaponMultipliers,
+  hasAction, hitChance, levelGapMultiplier, magicRange, physicalRange, pierceMultiplier, totalAccuracy, weaponMultipliers,
 } from "./formulas";
 import { T } from "./text";
 import type {
@@ -25,8 +25,9 @@ export interface AttackNumbers {
   mods: { defense: number; levelGap: number; element: number; pierce: number; critExpected: number; critHit: number };
   perHit: { min: number; avg: number; maxNoCrit: number; maxCrit: number; expected: number };
   hitsPerCast: number;
+  hitRate: number; // chance that a hit lands
   perCast: { min: number; expected: number; max: number };
-  castsToKill: { best: number; worst: number };
+  castsToKill: { best: number; worst: number }; // luckiest and unluckiest damage rolls, every hit landing
   mpCost: number;
   terms: Record<string, number>;
 }
@@ -44,6 +45,7 @@ export interface HitModel {
   critRate: number; // 0..1
   critHit: number;
   hitsPerCast: number;
+  hitRate: number; // 0..1: a miss deals nothing; every hit of a cast rolls on its own
   cap: { min: number; max: number };
 }
 
@@ -134,9 +136,12 @@ function build(
   const critPct = ov.alwaysCrit ? 100 : Math.max(0, Math.min(100, char.critRatePct));
   const hitsPerCast = Math.max(1, lv.attackCount ?? 1) * Math.max(1, lv.bulletCount ?? 1);
 
+  const acc = totalAccuracy(char);
+  const hitRate = acc === null ? 1 : hitChance(acc, char.level, monster);
+
   return {
     range,
-    model: { parts, mod: defense * levelGap * element * pierce, critRate: critPct / 100, critHit, hitsPerCast, cap: rs.constants.cap },
+    model: { parts, hitRate, mod: defense * levelGap * element * pierce, critRate: critPct / 100, critHit, hitsPerCast, cap: rs.constants.cap },
     mods: { defense, levelGap, element, pierce, critExpected: expectedCritMultiplier(critPct, char.critDamagePct), critHit },
     lv,
   };
@@ -149,7 +154,7 @@ function compute(
   const built = build(char, monster, rs, spec, multIndex, pierceMode);
   if ("vi" in built) return built;
   const { range, mods, lv, model } = built;
-  const { mod, critRate, critHit, hitsPerCast, cap } = model;
+  const { mod, critRate, critHit, hitsPerCast, hitRate, cap } = model;
 
   // Cutting the decimals costs half a point on average.
   const mean = (x: number, floor: number) => Math.min(cap.max, Math.max(floor, x - 0.5));
@@ -162,7 +167,7 @@ function compute(
     maxCrit: critRate > 0 ? finalClamp(range.max * mod * critHit, rs) : maxNoCrit,
     expected: mean(range.avg * mod * mods.critExpected, min),
   };
-  const perCast = { min: perHit.min * hitsPerCast, expected: perHit.expected * hitsPerCast, max: perHit.maxCrit * hitsPerCast };
+  const perCast = { min: perHit.min * hitsPerCast, expected: perHit.expected * hitsPerCast * hitRate, max: perHit.maxCrit * hitsPerCast };
   const hp = Math.max(1, monster.hp);
   return {
     label,
@@ -170,6 +175,7 @@ function compute(
     mods,
     perHit,
     hitsPerCast,
+    hitRate,
     perCast,
     castsToKill: { best: Math.ceil(hp / Math.max(1, perCast.max)), worst: Math.ceil(hp / Math.max(1, perCast.min)) },
     mpCost: lv.mpCon ?? 0,

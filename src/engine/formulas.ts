@@ -4,7 +4,7 @@
 // MagicTotal floor, final trunc+clamp). Everything else stays float64.
 
 import type {
-  Action, CharacterInput, MonsterInput, PierceMode, Ruleset, SourcedValue, StatName, WeaponType,
+  AccuracyRule, Action, CharacterInput, MonsterInput, PierceMode, Ruleset, SourcedValue, StatName, WeaponType,
 } from "./types";
 
 export function masteryFactor(masteryLevel: number, rs: Ruleset): number {
@@ -149,6 +149,40 @@ export function levelGapMultiplier(monsterLevel: number, playerLevel: number, rs
   if (gap <= 0) return 1;
   if (gap <= g.quadMaxGap) return 1 / (1 + gap * gap * g.quadK);
   return 1 / (1 + gap * g.linK);
+}
+
+/** Accuracy from level and stats, before gear (NiaDB formulas). */
+export function baseAccuracy(level: number, stats: CharacterInput["stats"], rule: Pick<AccuracyRule, "main" | "div" | "add">): number {
+  return Math.floor((1.2 * stats[rule.main] + 2 * level + 0.6 * stats.LUK) / rule.div + rule.add + 1e-9);
+}
+
+export function totalAccuracy(char: CharacterInput): number | null {
+  return char.accuracy ? Math.max(0, baseAccuracy(char.level, char.stats, char.accuracy) + char.accuracy.bonus) : null;
+}
+
+/**
+ * Chance that one hit lands (NiaDB, a model fitted to in-game tests). Accuracy
+ * shrinks for every level the monster is above you; being above it adds nothing.
+ */
+export function hitChance(accuracy: number, playerLevel: number, monster: Pick<MonsterInput, "level" | "eva">): number {
+  const eva = monster.eva ?? 0;
+  if (eva <= 0) return 1;
+  const gap = Math.max(0, monster.level - playerLevel);
+  const a = (accuracy * 100) / (10 * gap + 255);
+  if (a <= 0) return 0;
+  const d = a - eva;
+  if (d >= 25 + gap * (0.5 * playerLevel + 15)) return 1;
+  const f = 0.15 + 0.2 / (1 + Math.exp(d / 12));
+  const q = eva / a;
+  return Math.max(0, Math.min(1, (1 + f - q) / (2 * f)));
+}
+
+/** Smallest whole accuracy that lands at least `p` of the hits. */
+export function accuracyFor(p: number, playerLevel: number, monster: Pick<MonsterInput, "level" | "eva">): number {
+  let lo = 0;
+  let hi = 20000;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (hitChance(mid, playerLevel, monster) >= p) hi = mid; else lo = mid + 1; }
+  return lo;
 }
 
 export function elementMultiplier(monster: MonsterInput, element: string | undefined, rs: Ruleset): number {
