@@ -1,7 +1,7 @@
 import {
   accuracyFor, applyUpgrade, baseAccuracy, castsAtConfidence, compareUpgrades, computeAttack, defenseMultiplier, displayAttackRange, getRuleset, hitModel,
   DEFAULT_RULESET, inferWatkFromDisplay, killChance, killCurve, LATEST, meanCasts, primaryPerWatk, resolveOverride, RULESETS, totalAccuracy,
-  type Action, type AttackNumbers, type AttackSpec, type CharacterInput, type MonsterInput, type Ruleset, type Upgrade, type WeaponType,
+  type Action, type AttackSpec, type CharacterInput, type MonsterInput, type Ruleset, type Upgrade, type WeaponType,
 } from "../engine";
 import { buffSkillDefs, buffTotals, skillBuffAt, toggleItem, type BuffTotals } from "../buffs";
 import { accuracyRule, attackSkillsFor, findMasterySkill, JOBS, mainSpell, mainStat, masteryAttackPower, masteryLevelFor, skillFitsWeapon, type JobDef } from "../classes";
@@ -9,6 +9,7 @@ import type { Ammo, GameData, Monster, SkillData } from "../data";
 import { tr, tx } from "../i18n";
 import { $, delta, elementTag, esc, iconOf, n0, n1, n2, pct, prob, signed, storage } from "./dom";
 import { addCharacter, characters, removeCharacter, switchCharacter } from "./chars";
+import { attacksCard, explainCard, wireExplain } from "./explain";
 import { levelCard } from "./level";
 import { on, paint } from "./paint";
 import { swapCard, wireSwap } from "./swap";
@@ -245,7 +246,6 @@ export function renderCalc(root: HTMLElement, data: GameData, goPlanner: () => v
   const skill = currentSkill(data);
   const masterySkill = findMasterySkill(job, state.weapon, data.skills);
   const isMagic = skill?.kind === "magic";
-  const ranged = ["bow", "crossbow", "claw"].includes(state.weapon);
   const ov = resolveOverride(rs, skill);
   const chosen = jobChosen();
   const roster = characters();
@@ -548,136 +548,6 @@ function uncounted(data: GameData, monster: Monster, skill: SkillData | undefine
   return out;
 }
 
-interface ExplainInput {
-  a: AttackNumbers; c: CharacterInput; monster: Monster; magic: boolean; skillName: string; skill?: SkillData;
-  disp: { min: number; max: number } | null; casts90: number; buffPts: number; ammo?: Ammo; axis: string;
-  primary: string; secondary: string | null; rs: Ruleset; variants: AttackNumbers[];
-}
-
-/** "From your ATTACK to the number of casts", one step per line, in plain words. */
-function explainCard(x: ExplainInput): string {
-  const { a, c, monster, magic } = x;
-  const t = a.terms;
-  const S = t.S ?? 1;
-  const r0 = { min: a.rangeBeforeMods.min / S, max: a.rangeBeforeMods.max / S };
-  const rng = (r: { min: number; max: number }) => `${n0(Math.floor(r.min))} – ${n0(Math.floor(r.max))}`;
-  const times = (r: { min: number; max: number }, k: number) => ({ min: r.min * k, max: r.max * k });
-  type Step = { op: string; value: string; unit?: string; title: string; note: string; strong?: boolean };
-  const steps: Step[] = [];
-  const statsLine = magic
-    ? `INT ${n0(c.stats.INT)} · M.ATK ${n0(c.totalMatk)}`
-    : `${x.primary} ${n0(c.stats[x.primary as "STR"])}${x.secondary ? ` · ${x.secondary} ${n0(c.stats[x.secondary as "STR"])}` : ""} · W.ATK ${n0(c.totalWatk)}`;
-  const sameAsWindow = x.disp && Math.abs(Math.floor(r0.min) - x.disp.min) <= 1 && Math.abs(Math.floor(r0.max) - x.disp.max) <= 1;
-  steps.push({
-    op: "",
-    value: rng(r0),
-    title: magic ? tr("Sức phép gốc", "Base magic range") : sameAsWindow ? tr("ATTACK của bạn", "Your ATTACK") : x.buffPts || x.ammo?.watk ? tr("ATTACK khi đánh", "ATTACK when attacking") : tr("Dải đánh gốc", "Base attack range"),
-    note: `${statsLine}${x.ammo?.watk ? ` (${tr("gồm", "incl.")} ${x.ammo.name} +${x.ammo.watk})` : ""}${!magic && c.attackPower ? ` · Attack Power +${c.attackPower}` : ""}${!magic ? "" : x.buffPts ? ` (${tr("gồm", "incl.")} buff +${x.buffPts})` : ""}${magic ? "" : ` · ${x.rs.weapons[c.weapon].label} ×${n2(t.W ?? 1)} · mastery ${n0((t.M ?? 0) * 100)}%`}${sameAsWindow ? ` · ${tr("giống bảng nhân vật", "same as the stat window")}` : !magic && x.disp ? ` · ${tr(`bảng nhân vật hiện ${x.disp.min}–${x.disp.max}`, `the stat window shows ${x.disp.min}–${x.disp.max}`)}` : ""}`,
-  });
-  let cur = r0;
-  if (Math.abs(S - 1) > 1e-9) {
-    cur = a.rangeBeforeMods;
-    steps.push({ op: `×${n0(S * 100)}%`, value: rng(cur), title: x.skillName, note: tr(`Skill đánh ${n0(S * 100)}% damage mỗi hit.`, `The skill deals ${n0(S * 100)}% damage per hit.`) });
-  }
-  const def = a.mods.defense;
-  if (Math.abs(def - 1) > 1e-9) {
-    cur = times(cur, def);
-    steps.push({ op: `×${n0(def * 100)}%`, value: rng(cur), title: tr("Phòng thủ của quái", "Monster defense"), note: tr(`${magic ? "MDEF" : "WDEF"} ${magic ? monster.mdef : monster.wdef} của ${monster.name} chặn bớt, còn ${n0(def * 100)}%.`, `${monster.name}'s ${magic ? "MDEF" : "WDEF"} ${magic ? monster.mdef : monster.wdef} blocks some; ${n0(def * 100)}% gets through.`) });
-  }
-  if (Math.abs(a.mods.levelGap - 1) > 1e-9) {
-    cur = times(cur, a.mods.levelGap);
-    steps.push({ op: `×${n0(a.mods.levelGap * 100)}%`, value: rng(cur), title: tr("Chênh level", "Level gap"), note: tr(`Quái Lv ${monster.level}, bạn Lv ${c.level}: quái cao level hơn thì bạn đánh yếu đi.`, `Monster Lv ${monster.level}, you Lv ${c.level}: higher-level monsters take less.`) });
-  }
-  if (Math.abs(a.mods.element - 1) > 1e-9) {
-    cur = times(cur, a.mods.element);
-    steps.push({ op: `×${n0(a.mods.element * 100)}%`, value: rng(cur), title: tr("Nguyên tố", "Element"), note: a.mods.element > 1 ? tr("Quái yếu nguyên tố của skill.", "The monster is weak to the skill's element.") : tr("Quái kháng nguyên tố của skill.", "The monster resists the skill's element.") });
-  }
-  if (Math.abs(a.mods.pierce - 1) > 1e-9) {
-    cur = times(cur, a.mods.pierce);
-    steps.push({ op: `×${n0(a.mods.pierce * 100)}%`, value: rng(cur), title: tr("Xuyên mục tiêu", "Pierce"), note: tr("Mục tiêu sau nhận ít damage hơn.", "Later targets take less.") });
-  }
-  const hitRange = `${n0(a.perHit.min)} – ${n0(a.perHit.maxNoCrit)}`;
-  const spread = tr("Đây là damage mỗi hit khi không crit: rơi ngẫu nhiên trong khoảng này, thường gần giữa hơn hai đầu.", "This is the damage per hit without a crit: it lands somewhere in this range, more often near the middle than the ends.");
-  const last = steps[steps.length - 1]!;
-  if (last.value === hitRange) last.note = `${last.note} ${spread}`;
-  else steps.push({ op: "=", value: hitRange, title: tr("Mỗi hit, khi không crit", "Per hit, without a crit"), note: spread });
-  if (c.critRatePct > 0) {
-    steps.push({ op: tr("crit", "crit"), value: n0(a.perHit.expected), unit: tr("/hit trung bình", "/hit on average"), strong: true, title: tr(`${n0(c.critRatePct)}% số hit crit, mỗi lần ×${n2(a.mods.critHit)}`, `${n0(c.critRatePct)}% of hits crit, ×${n2(a.mods.critHit)} each`), note: tr(`Tính cả crit, trung bình mỗi hit ${n0(a.perHit.expected)}. Hit crit cao nhất ${n0(a.perHit.maxCrit)}.`, `With crits, a hit averages ${n0(a.perHit.expected)}. The biggest crit is ${n0(a.perHit.maxCrit)}.`) });
-  } else {
-    steps.push({ op: "≈", value: n0(a.perHit.expected), unit: tr("/hit trung bình", "/hit on average"), strong: true, title: tr("Không có crit", "No crit"), note: tr("CRIT. RATE đang là 0.", "CRIT. RATE is 0.") });
-  }
-  if (a.hitsPerCast > 1) {
-    steps.push({ op: `×${a.hitsPerCast}`, value: n0(a.perHit.expected * a.hitsPerCast), unit: tr("/lần dùng", "/cast"), strong: true, title: tr(`${a.hitsPerCast} hit mỗi lần dùng skill`, `${a.hitsPerCast} hits per cast`), note: tr("Damage trung bình mỗi lần bấm skill.", "Average damage per press of the skill.") });
-  }
-  const castWord = (n: number) => tr(`${n} lần`, n === 1 ? "1 cast" : `${n} casts`);
-  if (a.hitRate < 1) {
-    steps.push({ op: `×${prob(a.hitRate)}`, value: n0(a.perCast.expected), unit: tr("/lần dùng", "/cast"), strong: true, title: tr("Tỉ lệ đánh trúng", "Chance to hit"), note: tr(`ACC ${n0(totalAccuracy(c) ?? 0)} của bạn so với AVOID ${monster.eva} của quái${monster.level > c.level ? `, quái hơn ${monster.level - c.level} level nên ACC bị giảm` : ""}. Phần trượt tính là 0.`, `Your ACC ${n0(totalAccuracy(c) ?? 0)} against the monster's AVOID ${monster.eva}${monster.level > c.level ? `; it is ${monster.level - c.level} levels above you, which cuts your ACC` : ""}. Misses count as 0.`) });
-  }
-  steps.push({
-    op: `HP ${n0(monster.hp)}`, value: castWord(x.casts90), strong: true,
-    title: tr("Số lần để hạ (9/10 con)", "Casts to kill (9 in 10)"),
-    note: a.hitRate >= 1 && a.castsToKill.best === a.castsToKill.worst
-      ? tr(`Luôn đúng ${castWord(a.castsToKill.best)}.`, `Always exactly ${castWord(a.castsToKill.best)}.`)
-      : a.hitRate < 1 ? tr(`May nhất ${castWord(a.castsToKill.best)}. Có thể trượt nên không có số lần chắc chắn.`, `Luckiest ${castWord(a.castsToKill.best)}. Hits can miss, so no number of casts is certain.`)
-      : tr(`May nhất ${castWord(a.castsToKill.best)}, xui nhất ${castWord(a.castsToKill.worst)}. Chi tiết ở thẻ xác suất phía trên.`, `Luckiest ${castWord(a.castsToKill.best)}, unluckiest ${castWord(a.castsToKill.worst)}. Details in the chance card above.`),
-  });
-
-  return `
-    <div class="card">
-      <div class="card-head"><div><h2>${tr("Từ chỉ số ra số lần đánh", "From your stats to casts per kill")}</h2>
-        <p class="desc">${tr("Đọc từ trên xuống: mỗi dòng lấy số của dòng trên rồi nhân thêm một yếu tố.", "Read top to bottom: each line takes the number above and applies one more factor.")}</p></div></div>
-      <ol class="chain">
-        ${steps.map((st) => `<li class="${st.strong ? "strong" : ""}">
-          <span class="op" aria-hidden="${st.op ? "false" : "true"}">${esc(st.op)}</span>
-          <div class="body"><div class="title">${esc(st.title)}</div><div class="note">${esc(st.note)}</div></div>
-          <div class="value">${esc(st.value)}${st.unit ? `<small>${esc(st.unit)}</small>` : ""}</div>
-        </li>`).join("")}
-      </ol>
-      <details class="disclose" style="margin-top:14px"><summary>${tr("Bảng hệ số đầy đủ (cho người muốn kiểm tra công thức)", "Full factor table (to check the formula)")}</summary>
-        <div class="split" style="margin-top:10px">
-          <div><div class="eyebrow">Damage</div>${damageTable(a)}</div>
-          <div><div class="eyebrow">${tr("Hệ số", "Factors")}</div>${termsTable(a)}</div>
-        </div>
-        <p class="hint">${tr("Công thức đầy đủ ở tab Công thức.", "Full formulas are in the Formulas tab.")}</p>
-      </details>
-      ${x.variants.length ? `
-        <details class="disclose" style="margin-top:8px"><summary>${tr("Phương án khác (do nguồn lệch nhau)", "Other readings (sources disagree)")}</summary>
-        ${x.variants.map((v) => `<p class="small" style="margin:8px 0 4px"><b>${esc(tx(v.label))}</b>: ${tr("trung bình", "average")} ${n0(v.perHit.expected)}/hit · ${tr("chắc chắn hạ sau", "always kills by")} ${v.castsToKill.worst}</p>${damageTable(v)}`).join("")}
-        <p class="hint" style="margin-top:8px">${tr("Phương án chính", "Main reading")}: ${esc(tx(a.label))}</p></details>` : ""}
-    </div>`;
-}
-
-function damageTable(a: AttackNumbers): string {
-  return `
-  <table class="kv">
-    <tr><th>${tr("Mỗi hit: thấp nhất", "Per hit: lowest")}</th><td>${n0(a.perHit.min)}</td></tr>
-    <tr><th>${tr("Mỗi hit: trung bình (không crit)", "Per hit: average (no crit)")}</th><td>${n0(a.perHit.avg)}</td></tr>
-    <tr><th>${tr("Mỗi hit: cao nhất (không crit / crit)", "Per hit: highest (no crit / crit)")}</th><td>${n0(a.perHit.maxNoCrit)} / ${n0(a.perHit.maxCrit)}</td></tr>
-    <tr><th>${tr("Mỗi hit: kỳ vọng (có crit)", "Per hit: expected (with crit)")}</th><td><b>${n0(a.perHit.expected)}</b></td></tr>
-    <tr><th>${tr("Số hit mỗi lần dùng", "Hits per cast")}</th><td>${a.hitsPerCast}</td></tr>
-    <tr><th>${tr("Mỗi lần dùng: kỳ vọng", "Per cast: expected")}</th><td>${n0(a.perCast.expected)}</td></tr>
-  </table>`;
-}
-
-function termsTable(a: AttackNumbers): string {
-  const t = a.terms;
-  const label = (k: string) => ({
-    S: tr("S · % skill", "S · skill %"), W: tr("W · hệ số vũ khí", "W · weapon multiplier"), M: tr("M · mastery", "M · mastery"),
-    statDiv: "StatDiv", apDiv: "APDiv", primary: tr("Chỉ số chính", "Main stat"), secondary: tr("Chỉ số phụ", "Secondary stat"),
-    magicTotal: tr("Phép tổng", "Magic total"), INT: "INT",
-  } as Record<string, string>)[k] ?? k;
-  return `
-  <table class="kv">
-    <tr><th>${tr("Dải trước khi tính quái", "Range before the monster")}</th><td>${n1(a.rangeBeforeMods.min)} – ${n1(a.rangeBeforeMods.max)}</td></tr>
-    ${Object.entries(t).map(([k, v]) => `<tr><th>${esc(label(k))}</th><td>${n2(v)}</td></tr>`).join("")}
-    <tr><th>${tr("DEF quái", "Monster DEF")}</th><td>× ${n2(a.mods.defense)}</td></tr>
-    <tr><th>${tr("Chênh level", "Level gap")}</th><td>× ${n2(a.mods.levelGap)}</td></tr>
-    <tr><th>${tr("Nguyên tố", "Element")}</th><td>× ${n2(a.mods.element)}</td></tr>
-    ${a.mods.pierce !== 1 ? `<tr><th>${tr("Xuyên mục tiêu", "Pierce")}</th><td>× ${n2(a.mods.pierce)}</td></tr>` : ""}
-    <tr><th>${tr("Crit (khi crit / kỳ vọng)", "Crit (on crit / expected)")}</th><td>× ${n2(a.mods.critHit)} / × ${n2(a.mods.critExpected)}</td></tr>
-  </table>`;
-}
-
 interface Snapshot { hit: number; perHit: number; perCast: number; casts90: number; castsSure: number; pTarget: number; range: { min: number; max: number } | null }
 
 function snapshot(c: CharacterInput, mob: MonsterInput, rs: Ruleset, spec: AttackSpec, magic: boolean, targetCasts: number): Snapshot | null {
@@ -755,7 +625,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
   const kpis = `
     <div class="kpis" style="margin-top:16px">
       ${dispWindow && disp ? `<div class="kpi"><span class="label">${tr("ATTACK (bảng nhân vật)", "ATTACK (stat window)")}</span><span class="value">${n0(dispWindow.min)} – ${n0(dispWindow.max)}</span><span class="sub">${disp.max !== dispWindow.max ? tr(`khi đánh, có ${extrasWord}: ${n0(disp.min)} – ${n0(disp.max)}`, `when attacking, with ${extrasWord}: ${n0(disp.min)} – ${n0(disp.max)}`) : tr("chưa tính quái", "before the monster")}</span></div>` : ""}
-      <div class="kpi"><span class="label">${tr("Damage mỗi hit", "Damage per hit")}</span><span class="value">${n0(a.perHit.expected)}</span><span class="sub">${tr("kỳ vọng có crit", "expected, crits included")} · ${n0(a.perHit.min)}–${n0(a.perHit.maxCrit)}</span></div>
+      <div class="kpi"><span class="label">${tr("Damage trung bình mỗi hit", "Average damage per hit")}</span><span class="value">${n0(a.perHit.expected)}</span><span class="sub">${tr("thấp nhất", "lowest")} ${n0(a.perHit.min)} · ${tr("cao nhất", "highest")} ${n0(a.perHit.maxCrit)} · <button type="button" class="btn-link" id="to-explain">${tr("cách tính", "how")}</button></span></div>
       <div class="kpi accent"><span class="label">${tr("Số lần dùng để hạ (9/10 con)", "Casts to kill (9 in 10)")}</span><span class="value">${casts90}<small>${tr("lần", casts90 === 1 ? "cast" : "casts")}</small></span><span class="sub">${tr("nhanh nhất", "best")} ${a.castsToKill.best} · ${a.hitRate < 1 ? tr(`trúng ${prob(a.hitRate)}`, `${prob(a.hitRate)} hit`) : `${tr("chắc chắn", "always by")} ${a.castsToKill.worst}`}</span></div>
       <div class="kpi"><span class="label">${tr("Damage mỗi lần dùng", "Damage per cast")}</span><span class="value">${n0(a.perCast.expected)}</span><span class="sub">${a.hitsPerCast} ${tr("hit/lần", a.hitsPerCast === 1 ? "hit per cast" : "hits per cast")}${a.mpCost ? ` · ${n0(a.mpCost)} MP` : ""}</span></div>
     </div>`;
@@ -849,7 +719,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
         <thead><tr><th scope="col">${tr("Chỉ số", "Metric")}</th><th scope="col" class="num">${tr("Hiện tại", "Now")}</th><th scope="col" class="num">${tr("Sau khi nâng", "After")}</th><th scope="col" class="num">${tr("Thay đổi", "Change")}</th></tr></thead>
         <tbody>
           ${before.range && after.range ? `<tr><th scope="row">ATTACK</th><td class="num">${before.range.min} – ${before.range.max}</td><td class="num">${after.range.min} – ${after.range.max}</td><td class="num">${delta(after.range.max - before.range.max, signed(after.range.max - before.range.max, 0), "up")}</td></tr>` : ""}
-          ${row(tr("Damage mỗi hit (kỳ vọng)", "Damage per hit (expected)"), before.perHit, after.perHit, n0, "up")}
+          ${row(tr("Damage TB mỗi hit", "Avg damage per hit"), before.perHit, after.perHit, n0, "up")}
           ${row(tr("Số lần để hạ (90%)", "Casts to kill (90%)"), before.casts90, after.casts90, n0, "down")}
           ${before.hit < 1 || after.hit < 1 ? row(tr("Tỉ lệ trúng", "Hit chance"), before.hit * 100, after.hit * 100, n1, "up", "%") : row(tr("Số lần chắc chắn hạ", "Casts that always kill"), before.castsSure, after.castsSure, n0, "down")}
           <tr><th scope="row">${esc(tr(`Xác suất hạ trong ${target} lần`, `Chance to kill in ${target} ${target === 1 ? "cast" : "casts"}`))}</th><td class="num">${prob(before.pTarget)}</td><td class="num">${prob(after.pTarget)}</td><td class="num">${delta(after.pTarget - before.pTarget, `${signed((after.pTarget - before.pTarget) * 100, 1)} ${tr("điểm %", "pts")}`, "up")}</td></tr>
@@ -857,9 +727,7 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
       </table></div>` : ""}
     </div>`;
 
-  // ---- how the number comes about, one step per line
-  const buffs = currentBuffs(data);
-  const details = explainCard({ a, c, monster, magic, skillName, skill, disp: dispWindow, casts90, buffPts: magic ? buffs.mad : buffs.pad, ammo: ammoNow, axis, primary, secondary, rs, variants: res.variants });
+  const explain = { data, c, mob, monster, rs, spec, job: currentJob(), skill, ammo: ammoNow, buffPts: buffNow, window: dispWindow, casts90 };
 
   const teaser = `
     <div class="card">
@@ -876,11 +744,12 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
     ${res.warnings.length ? `<div class="notice warn"><span class="ic">!</span><ul>${res.warnings.map((w) => `<li>${esc(tx(w))}</li>`).join("")}</ul></div>` : ""}
     ${curveCard}
     ${missing.length ? `<div class="notice"><span class="ic">i</span><div><p>${tr("Có trong game nhưng chưa tính vào các số ở đây:", "In the game, but not in these numbers:")}</p><ul>${missing.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>` : ""}
+    ${explainCard(explain)}
+    ${attacksCard(explain)}
     ${levelCard({ c, mob, monster, rs, spec, main: mainStat(currentJob()), target, mp: a.mpCost })}
     ${swapCard(swap)}
     ${convCard}
     ${compareCard}
-    ${details}
     ${teaser}
     <p class="hint">${tr("Công thức: MeowDB (Classic). Dữ liệu quái/skill: OSMS", "Formulas: MeowDB (Classic). Monster/skill data: OSMS")}, build ${esc(data.meta.clientBuild.slice(0, 8))}. ${esc(tx(rs.notes))}</p>`);
 
@@ -894,4 +763,6 @@ function renderResults(el: HTMLElement, data: GameData, rs: Ruleset, goPlanner: 
   bind("wi-critdmg", "critDmg");
   on(el.querySelector("#go-planner"), "click", goPlanner);
   wireSwap(el);
+  wireExplain(el, (skillId, skillLevel) => setState({ skillId, skillLevel, targetIndex: 0 }));
+  on(el.querySelector("#to-explain"), "click", () => document.getElementById("explain")?.scrollIntoView({ behavior: "smooth" }));
 }

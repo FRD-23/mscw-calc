@@ -2,7 +2,7 @@
 // of the current character against the current monster. Phones show those two at
 // the bottom and unfold the rest on a tap; wide screens show one line on top.
 
-import { castsAtConfidence, computeAttack, displayAttackRange, getRuleset, hitModel } from "../engine";
+import { breakdown, castsAtConfidence, computeAttack, displayAttackRange, getRuleset, hitModel, type Roll, type Span } from "../engine";
 import { mainStat } from "../classes";
 import type { GameData } from "../data";
 import { tr } from "../i18n";
@@ -19,7 +19,7 @@ export function setTrackNote(text: string | null): void {
   if (el) { el.textContent = text ?? ""; el.hidden = !text; }
 }
 
-export function renderTrack(data: GameData, tab: string, go: (tab: "calc" | "monsters") => void): void {
+export function renderTrack(data: GameData, tab: string, go: (tab: "calc" | "monsters", section?: string) => void): void {
   const el = document.getElementById("track")!;
   const r = buildReady() ? computeAttack(toCharacter(data), toMonster(currentMonster(data)), getRuleset(state.ruleset), currentSpec(data)) : null;
   const shown = !!r?.ok;
@@ -37,13 +37,17 @@ export function renderTrack(data: GameData, tab: string, go: (tab: "calc" | "mon
   const casts = castsAtConfidence(m, Math.max(1, monster.hp), 0.9);
   const range = magic ? null : displayAttackRange(c, rs);
   const castsText = Number.isFinite(casts) ? tr(`${n0(casts)} lần`, casts === 1 ? "1 cast" : `${n0(casts)} casts`) : tr("không trúng", "no hits");
-  const dmg = tr(`${n0(a.perHit.expected)} dmg/hit`, `${n0(a.perHit.expected)} dmg/hit`);
-  const cell = (label: string, value: string) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+  const dmg = tr(`TB ${n0(a.perHit.expected)}/hit`, `avg ${n0(a.perHit.expected)}/hit`);
+  const b = breakdown(c, toMonster(monster), rs, currentSpec(data));
+  const span = (pick: (r: Roll) => Span) => (b ? `${n0(Math.min(...b.rolls.map((r) => pick(r).min)))}–${n0(Math.max(...b.rolls.map((r) => pick(r).max)))}` : "");
+  const plain = b && b.critRate < 1 ? `<span>${tr("Thường", "Plain")} <b>${span((r) => r.normal)}</b></span>` : "";
+  const crit = b && b.critRate > 0 ? `<span>Crit <b>${span((r) => r.crit)}</b></span>` : "";
+  const cell = (label: string, value: string, cls = "") => `<div class="${cls}"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
   const cells = [
-    cell("Level", String(c.level)), cell(main, n0(c.stats[main])),
+    cell("Level", String(c.level), "extra"), cell(main, n0(c.stats[main])),
     cell(magic ? "M.ATK" : "W.ATK", n0(magic ? c.totalMatk : c.totalWatk)),
     range ? cell("ATTACK", `${n0(range.min)}–${n0(range.max)}`) : "",
-    cell(tr("Trúng", "Hit"), prob(a.hitRate)), cell("Crit", `${n0(c.critRatePct)}%`),
+    cell(tr("Trúng", "Hit"), prob(a.hitRate)), cell("Crit", `${n0(c.critRatePct)}%`, "extra"),
   ].join("");
   const target = tab === "calc" ? "results" : tab === "planner" ? "pl-results" : null;
   el.className = open ? "trackbar open" : "trackbar";
@@ -57,6 +61,7 @@ export function renderTrack(data: GameData, tab: string, go: (tab: "calc" | "mon
     <p class="track-note" id="track-note"${note && tab === "planner" ? "" : " hidden"}>${esc(note ?? "")}</p>
     <div class="track-more" id="track-more">
       ${state.name.trim() ? `<p class="track-name">${esc(characterName())}</p>` : ""}
+      <p class="track-range">${plain}${crit}<span class="both">${tr("Thấp–cao", "Low–high")} <b>${n0(a.perHit.min)}–${n0(a.perHit.maxCrit)}</b></span><button type="button" id="track-how">${tr("Cách tính", "How")}</button></p>
       <dl>${cells}</dl>
       <div class="track-go">
         ${target ? `<button type="button" id="track-results">${tab === "calc" ? tr("Kết quả", "Results") : tr("Kế hoạch", "The plan")}</button>` : ""}
@@ -71,6 +76,7 @@ export function renderTrack(data: GameData, tab: string, go: (tab: "calc" | "mon
     el.querySelector("#track-main")!.setAttribute("aria-expanded", String(open));
   });
   on(el.querySelector("#track-results"), "click", leave(() => document.getElementById(target!)?.scrollIntoView({ behavior: "smooth" })));
+  on(el.querySelector("#track-how"), "click", leave(() => { if (tab !== "calc") go("calc", "explain"); else document.getElementById("explain")?.scrollIntoView({ behavior: "smooth" }); }));
   on(el.querySelector("#track-edit"), "click", leave(() => go("calc")));
   on(el.querySelector("#track-mob"), "click", leave(() => go("monsters")));
 }

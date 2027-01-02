@@ -4,55 +4,247 @@
     "ruleset": "v3.0.0",
     "source": "screenshot",
     "evidence": "In-game character window, 2027-01-01 (lv64 Crossbowman; Rower +81 on its tooltip and Iron Arrows +2)",
-    "input": { "level": 64, "stats": { "STR": 40, "DEX": 327, "INT": 4, "LUK": 4 }, "totalWatk": 83, "weapon": "crossbow", "masteryLevel": 10 },
-    "expected": { "min": 663, "max": 849 }
+    "input": {
+      "level": 64,
+      "stats": {
+        "STR": 40,
+        "DEX": 327,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 83,
+      "weapon": "crossbow",
+      "masteryLevel": 10
+    },
+    "expected": {
+      "min": 663,
+      "max": 849
+    }
   },
   {
     "id": "xbow-lv61-post-patch",
     "ruleset": "v3.0.0",
     "source": "screenshot",
     "evidence": "In-game character window, 2026-12-13 (lv61 Crossbowman)",
-    "input": { "level": 61, "stats": { "STR": 40, "DEX": 312, "INT": 4, "LUK": 4 }, "totalWatk": 83, "weapon": "crossbow", "masteryLevel": 10 },
-    "expected": { "min": 637, "max": 815 }
+    "input": {
+      "level": 61,
+      "stats": {
+        "STR": 40,
+        "DEX": 312,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 83,
+      "weapon": "crossbow",
+      "masteryLevel": 10
+    },
+    "expected": {
+      "min": 637,
+      "max": 815
+    }
   },
   {
     "id": "xbow-lv60-pre-patch",
     "ruleset": "v2.1.0",
     "source": "screenshot",
     "evidence": "In-game character window, 2026-12-08 (lv60 Crossbowman)",
-    "input": { "level": 60, "stats": { "STR": 40, "DEX": 304, "INT": 4, "LUK": 4 }, "totalWatk": 83, "weapon": "crossbow", "masteryLevel": 10 },
-    "expected": { "min": 585, "max": 747 }
+    "input": {
+      "level": 60,
+      "stats": {
+        "STR": 40,
+        "DEX": 304,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 83,
+      "weapon": "crossbow",
+      "masteryLevel": 10
+    },
+    "expected": {
+      "min": 585,
+      "max": 747
+    }
   },
   {
     "id": "meowdb-warrior-no-mastery",
     "ruleset": "v2.1.0",
     "source": "meowdb-example",
     "evidence": "https://meowdb.com/msclassic/guides/explaining-the-damage-formula (DEX 30 inferred)",
-    "input": { "level": 30, "stats": { "STR": 132, "DEX": 30, "INT": 4, "LUK": 4 }, "totalWatk": 47, "weapon": "sword1h", "masteryLevel": 0 },
-    "expected": { "min": 59, "max": 172 }
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 0
+    },
+    "expected": {
+      "min": 59,
+      "max": 172
+    }
   },
   {
     "id": "meowdb-warrior-max-mastery",
     "ruleset": "v2.1.0",
     "source": "meowdb-example",
     "evidence": "https://meowdb.com/msclassic/guides/explaining-the-damage-formula (DEX 30 inferred)",
-    "input": { "level": 30, "stats": { "STR": 132, "DEX": 30, "INT": 4, "LUK": 4 }, "totalWatk": 47, "weapon": "sword1h", "masteryLevel": 10 },
-    "expected": { "min": 137, "max": 172 }
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 10
+    },
+    "expected": {
+      "min": 137,
+      "max": 172
+    }
   },
   {
     "id": "meowdb-warrior-power-strike-no-mastery",
     "ruleset": "v2.1.0",
     "source": "meowdb-example",
     "evidence": "https://meowdb.com/msclassic/guides/explaining-the-damage-formula (Power Strike 260%, DEX 30 inferred)",
-    "input": { "level": 30, "stats": { "STR": 132, "DEX": 30, "INT": 4, "LUK": 4 }, "totalWatk": 47, "weapon": "sword1h", "masteryLevel": 0, "skillPct": 260 },
-    "expected": { "min": 154, "max": 449 }
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 0,
+      "skillPct": 260
+    },
+    "expected": {
+      "min": 154,
+      "max": 449
+    }
   },
   {
     "id": "meowdb-warrior-power-strike-max-mastery",
     "ruleset": "v2.1.0",
     "source": "meowdb-example",
     "evidence": "https://meowdb.com/msclassic/guides/explaining-the-damage-formula (Power Strike 260%, DEX 30 inferred)",
-    "input": { "level": 30, "stats": { "STR": 132, "DEX": 30, "INT": 4, "LUK": 4 }, "totalWatk": 47, "weapon": "sword1h", "masteryLevel": 10, "skillPct": 260 },
-    "expected": { "min": 357, "max": 449 }
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 10,
+      "skillPct": 260
+    },
+    "expected": {
+      "min": 357,
+      "max": 449
+    }
+  },
+  {
+    "id": "sword-no-mastery",
+    "ruleset": "v2.1.0",
+    "source": "published",
+    "evidence": "https://ms-classic.com/guides/damage-formula-explained (community example, launch version v1.0.0, 1H sword x1.8)",
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 0,
+      "skillPct": 100
+    },
+    "expected": {
+      "min": 59,
+      "max": 172
+    }
+  },
+  {
+    "id": "sword-mastery-10",
+    "ruleset": "v2.1.0",
+    "source": "published",
+    "evidence": "https://ms-classic.com/guides/damage-formula-explained (community example, launch version v1.0.0, 1H sword x1.8)",
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 10,
+      "skillPct": 100
+    },
+    "expected": {
+      "min": 137,
+      "max": 172
+    }
+  },
+  {
+    "id": "sword-power-strike-no-mastery",
+    "ruleset": "v2.1.0",
+    "source": "published",
+    "evidence": "https://ms-classic.com/guides/damage-formula-explained (community example, launch version v1.0.0, 1H sword x1.8)",
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 0,
+      "skillPct": 260
+    },
+    "expected": {
+      "min": 154,
+      "max": 449
+    }
+  },
+  {
+    "id": "sword-power-strike-mastery-10",
+    "ruleset": "v2.1.0",
+    "source": "published",
+    "evidence": "https://ms-classic.com/guides/damage-formula-explained (community example, launch version v1.0.0, 1H sword x1.8)",
+    "input": {
+      "level": 30,
+      "stats": {
+        "STR": 132,
+        "DEX": 30,
+        "INT": 4,
+        "LUK": 4
+      },
+      "totalWatk": 47,
+      "weapon": "sword1h",
+      "masteryLevel": 10,
+      "skillPct": 260
+    },
+    "expected": {
+      "min": 357,
+      "max": 449
+    }
   }
 ]

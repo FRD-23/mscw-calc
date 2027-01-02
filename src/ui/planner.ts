@@ -414,7 +414,7 @@ function kpis(v: Computed, level: PlanLevel | undefined): string {
     const after = level && row ? row.after[p.levels.indexOf(level)] : undefined;
     return `
       <div class="kpis" style="margin-top:16px">
-        <div class="kpi"><span class="label">${tr("Damage mỗi hit", "Damage per hit")}</span><span class="value">${hitOf(p, 0)}</span><span class="sub">${row ? tr(`hạ trong ${castWord(p.casts)}: ${prob(row.now)}`, `within ${castWord(p.casts)}: ${prob(row.now)}`) : ""}</span></div>
+        <div class="kpi"><span class="label">${tr("Damage TB mỗi hit", "Avg damage per hit")}</span><span class="value">${hitOf(p, 0)}</span><span class="sub">${row ? tr(`hạ trong ${castWord(p.casts)}: ${prob(row.now)}`, `within ${castWord(p.casts)}: ${prob(row.now)}`) : ""}</span></div>
         ${level ? `<div class="kpi accent"><span class="label">${tr("Sau khi ép", "After scrolling")}</span><span class="value">${hitOf(p, level.chance)}<small>${up(p, level.chance)}</small></span><span class="sub">${level.high - level.low < 0.002 ? tr("chắc chắn: chỉ dùng sớ 100%", "guaranteed: only 100% scrolls") : tr(`xui ${up(p, level.low)} · hên ${up(p, level.high)}`, `unlucky ${up(p, level.low)} · lucky ${up(p, level.high)}`)}${after !== undefined ? ` · ${tr(`hạ trong ${castWord(p.casts)}: ${prob(after)}`, `within ${castWord(p.casts)}: ${prob(after)}`)}` : ""}</span></div>${cost}` : ""}
       </div>`;
   }
@@ -645,7 +645,7 @@ function buffsCard(data: GameData): string {
     const n = plan.casts ?? (Number.isFinite(off.c90) ? autoCasts(off.c90) : 1);
     const casts = (x: number) => (Number.isFinite(x) ? castWord(x) : tr("không trúng", "no hits"));
     const cell = (label: string, a: string, b: string) => `<div><span>${label}</span><b>${names.length && a !== b ? `<i>${a}</i> → ${b}` : b}</b></div>`;
-    effect = `<div class="buff-now" aria-live="polite">${cell(tr("Damage mỗi hit", "Damage per hit"), n0(off.dmg), n0(on.dmg))}${cell(tr("Hạ 9/10 con", "Kills 9 in 10"), casts(off.c90), casts(on.c90))}${cell(tr(`Hạ trong ${castWord(n)}`, `Within ${castWord(n)}`), prob(killChance(off.m, hp, n)), prob(killChance(on.m, hp, n)))}</div>`;
+    effect = `<div class="buff-now" aria-live="polite">${cell(tr("Damage TB mỗi hit", "Avg damage per hit"), n0(off.dmg), n0(on.dmg))}${cell(tr("Hạ 9/10 con", "Kills 9 in 10"), casts(off.c90), casts(on.c90))}${cell(tr(`Hạ trong ${castWord(n)}`, `Within ${castWord(n)}`), prob(killChance(off.m, hp, n)), prob(killChance(on.m, hp, n)))}</div>`;
   }
   return `
       <div class="card-head"><div><h2>${tr("Buff và thuốc", "Buffs and potions")} ${buffTag(data, magic)}</h2>

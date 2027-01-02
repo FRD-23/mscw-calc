@@ -360,23 +360,6 @@ td.yes { color: var(--good); font-variant-numeric: tabular-nums; }
 .item-chip[aria-pressed=true] { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
 
 /* ---- step-by-step explanation */
-.chain { list-style: none; margin: 0; padding: 0; position: relative; }
-.chain li { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; position: relative; }
-.chain li + li { border-top: 1px dashed var(--line); }
-.chain .op { justify-self: start; min-width: 52px; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line-strong); color: var(--ink-2); font-size: 0.8rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chain .op:empty { visibility: hidden; }
-.chain .title { font-weight: 650; }
-.chain .note { color: var(--ink-2); font-size: 0.88rem; margin-top: 2px; }
-.chain .value { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.chain .value small { display: block; font-size: 0.72rem; font-weight: 600; color: var(--ink-3); }
-.chain li.strong .value { font-size: 1.5rem; color: var(--ink); }
-.chain li.strong .op { background: var(--brand-soft); color: var(--brand-ink); border-color: color-mix(in srgb, var(--brand) 40%, transparent); }
-@media (max-width: 560px) {
-  .chain li { grid-template-columns: 1fr auto; row-gap: 4px; }
-  .chain .op { grid-column: 1 / -1; justify-self: start; }
-  .chain .op:empty { display: none; }
-}
-
 /* ---- loading screen */
 .boot { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg, var(--surface)); transition: opacity 0.3s ease; }
 .boot.done { opacity: 0; pointer-events: none; }
@@ -604,3 +587,71 @@ td.maps { min-width: 240px; }
 .slots select:disabled { opacity: .55; }
 #pl-unpick { margin-top: 8px; }
 .slots + .hint, .slots ~ .hint { margin-top: 8px; }
+/* ---- where the damage comes from */
+.scale { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.spread { position: relative; padding: 4px 0; }
+.spread .lane { height: 14px; margin: 5px 0; border-radius: 4px; background: var(--data-track); position: relative; }
+.spread .lane i { position: absolute; inset-block: 0; border-radius: 4px; }
+.spread .avg { position: absolute; inset-block: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+.spread i.plain, .spread-key i.plain { background: var(--data); }
+.spread i.crit, .spread-key i.crit { background: var(--brand); }
+.spread, .spread-key { max-width: 680px; }
+.spread-key { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.spread-key span { display: flex; align-items: center; gap: 6px; font-size: .84rem; color: var(--ink-2); }
+.spread-key span i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.spread-key i.avg { width: 2px; height: 14px; background: var(--ink); }
+.spread-key b { font-size: 1.07rem; }
+.roll-note { margin: 16px 0 8px; }
+.seg.wide button small { display: block; font-weight: 500; font-size: .78rem; }
+.ledger, .attacks { width: 100%; max-width: 680px; border-collapse: collapse; margin-top: 16px; font-variant-numeric: tabular-nums; }
+.ledger thead th, .attacks thead th { font-size: .8rem; font-weight: 600; color: var(--ink-2); text-align: right; padding: 4px 0 4px 12px; white-space: nowrap; }
+.ledger thead th:first-child, .attacks thead th:first-child { text-align: left; padding-left: 0; }
+.ledger tbody th { text-align: left; font-weight: 500; padding: 7px 0; vertical-align: top; }
+.attacks tbody th small { display: block; margin-top: 2px; font-weight: 400; font-size: .82rem; line-height: 1.5; color: var(--ink-2); }
+.ledger tr.note td { white-space: normal; text-align: left; padding: 0 0 8px; font-size: .84rem; line-height: 1.45; color: var(--ink-2); }
+.ledger thead th:first-child, .attacks thead th:first-child { width: 100%; }
+.attacks .ico-gap { width: 28px; flex: none; }
+.attacks .what { display: flex; align-items: center; gap: 10px; }
+.ledger td { text-align: right; padding: 7px 0 7px 12px; vertical-align: top; white-space: nowrap; }
+.ledger tbody tr + tr.line { border-top: 1px dashed var(--line); }
+.ledger tr.part th { padding-top: 16px; font-weight: 650; }
+.ledger tbody tr.part:first-child th { padding-top: 6px; }
+.ledger tr.part + tr { border-top: 0 !important; }
+.ledger .no { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: var(--surface-3); font-size: .8rem; }
+.ledger tr.sum th, .ledger tr.sum td { font-weight: 650; }
+.ledger tr.sum td { font-size: 1.07rem; }
+.ledger .mixrow td { white-space: normal; text-align: left; padding: 4px 0 0; }
+.mix { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; }
+.mix i, .mix-key i { background: var(--data); }
+.mix i.base, .mix-key i.base { background: var(--ink-3); }
+.mix i.second, .mix-key i.second { background: var(--data-2); }
+.mix i.ap, .mix-key i.ap { background: color-mix(in srgb, var(--brand) 60%, var(--surface)); }
+.mix-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: .82rem; color: var(--ink-2); }
+.mix-key span { display: inline-flex; align-items: center; gap: 5px; }
+.mix-key i { width: 9px; height: 9px; border-radius: 3px; }
+.attacks { margin-top: 4px; }
+.attacks tbody tr { cursor: pointer; border-top: 1px solid var(--line); }
+.attacks tbody tr:hover { background: var(--surface-2); }
+.attacks tbody th { text-align: left; font-weight: 600; padding: 9px 0 9px 10px; }
+.attacks tbody td { text-align: right; padding: 9px 10px 9px 12px; }
+.attacks tbody tr.sel { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.attacks tbody tr.sel .scale { background: var(--surface); }
+.attacks tbody tr:focus-visible { outline-offset: -3px; }
+.trackbar .track-range { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; }
+.trackbar .track-range button { text-decoration: underline; text-underline-offset: 3px; padding: 0; }
+@media (max-width: 1000px) {
+  .trackbar .track-range { padding: 10px 0 2px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); font-size: .92rem; }
+  .trackbar .track-range button { min-height: 44px; margin-left: auto; }
+  .trackbar dl { border-top: 0; padding-top: 4px; }
+}
+.trackbar .both { display: none; }
+@media (max-width: 1000px) { .trackbar .track-range { gap: 4px 12px; } }
+@media (min-width: 1001px) { /* one line: nothing may shrink, so what does not fit is left out */
+  .trackbar > *, .trackbar .track-more > *, .trackbar dl > *, .trackbar button, .trackbar .nums, .trackbar .track-main .ico { flex: none; }
+  .trackbar > .track-main { flex: 0 1 auto; } /* only a long monster name gives way */
+  .trackbar .track-range span, .trackbar #track-results, .trackbar .track-name { display: none; }
+}
+@media (min-width: 1001px) and (max-width: 1139px) { .trackbar dl .extra { display: none; } }
+@media (min-width: 1280px) { .trackbar .track-range .both { display: inline; } }
+.dt td.wrap { white-space: normal; min-width: 220px; }
+@media (max-width: 360px) { .attacks tbody td, .attacks thead th { padding-left: 6px; padding-right: 4px; } .attacks tbody th { padding-left: 6px; } .attacks .ico, .attacks .ico-gap { display: none; } }

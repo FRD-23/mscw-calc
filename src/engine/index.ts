@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./formulas";
 export * from "./attack";
+export * from "./breakdown";
 export * from "./optimize";
 export * from "./rulesets";
 export * from "./scrolls";

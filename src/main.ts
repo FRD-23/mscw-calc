@@ -84,7 +84,7 @@ function render(): void {
     else if (tab === "calc") renderCalc(main, data, () => go("planner"));
     else if (tab === "planner") renderPlanner(main, data, () => go("calc"));
     else if (tab === "monsters") renderMonsters(main, data, () => go("calc"));
-    else if (tab === "formulas") renderFormulas(main, data);
+    else if (tab === "formulas") renderFormulas(main, data, () => openExplain());
     else if (tab === "patches") renderPatches(main, data);
     else renderSources(main, data);
   } catch (e) {
@@ -96,7 +96,7 @@ function render(): void {
 
 /** The bar with casts and damage that stays in sight on every tab. */
 function track(): void {
-  if (data) renderTrack(data, tab, (t) => go(t));
+  if (data) renderTrack(data, tab, (t, section) => (section ? openExplain() : go(t)));
 }
 
 /** Re-render the current tab but keep the scroll position (input edits). */
@@ -123,6 +123,12 @@ function go(t: Tab, focusTab = false): void {
   render();
   window.scrollTo({ top: 0, behavior: "instant" });
   if (focusTab) document.getElementById(`tab-${t}`)?.focus();
+}
+
+/** The Damage tab, at the card that takes the formula apart. */
+function openExplain(): void {
+  go("calc");
+  (document.getElementById("explain") ?? document.getElementById("results"))?.scrollIntoView({ behavior: "instant" });
 }
 
 async function start(): Promise<void> {

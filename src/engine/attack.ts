@@ -66,6 +66,7 @@ export function resolveAction(char: CharacterInput, rs: Ruleset, spec: AttackSpe
   if (ov.action) return ov.action;
   if (spec.skill?.projectile) return "shoot";
   if (!spec.skill && RANGED.includes(char.weapon)) return basicAction(char.weapon);
+  if (RANGED.includes(char.weapon)) return "close"; // a skill that is not a shot, e.g. Disorder with a claw
   const wanted = spec.meleeAction ?? "natural";
   if (wanted === "natural" || hasAction(rs, char.weapon, wanted)) return wanted;
   return hasAction(rs, char.weapon, "stab") ? "stab" : "swing";

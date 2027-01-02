@@ -24,7 +24,7 @@ export function renderHome(root: HTMLElement, data: GameData, go: GoTo): void {
       const casts = castsAtConfidence(m, Math.max(1, monster.hp), 0.9);
       quick = `
         <div class="kpis" style="margin-top:12px">
-          <div class="kpi"><span class="label">${tr("Damage mỗi hit", "Damage per hit")}</span><span class="value">${n0(r.main.perHit.expected)}</span><span class="sub">${esc(skill?.name ?? tr("Đánh thường", "Basic attack"))}</span></div>
+          <div class="kpi"><span class="label">${tr("Damage TB mỗi hit", "Avg damage per hit")}</span><span class="value">${n0(r.main.perHit.expected)}</span><span class="sub">${esc(skill?.name ?? tr("Đánh thường", "Basic attack"))}</span></div>
           <div class="kpi accent"><span class="label">${tr(`Hạ ${monster.name}`, `To kill ${monster.name}`)}</span><span class="value">${Number.isFinite(casts) ? `${casts}<small>${tr("lần", casts === 1 ? "cast" : "casts")}</small>` : tr("trượt", "misses")}</span><span class="sub">${tr("9/10 con", "9 in 10 kills")}${r.main.hitRate < 1 ? ` · ${tr(`trúng ${prob(r.main.hitRate)}`, `${prob(r.main.hitRate)} hit`)}` : ""}</span></div>
         </div>`;
     }

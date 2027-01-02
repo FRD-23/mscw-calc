@@ -1,13 +1,14 @@
 import {
-  actionOdds, basicAction, computeAttack, getRuleset, masteryFactor, RULESET_V2_1_0, RULESETS, weaponMultipliers,
+  actionOdds, basicAction, computeAttack, getRuleset, masteryFactor, resolveAction, resolveOverride, RULESET_V2_1_0, RULESETS, weaponMultipliers,
   type AttackSpec, type CharacterInput, type Confidence, type MonsterInput, type Ruleset, type StatName, type WeaponType,
 } from "../engine";
-import { findMasterySkill, isMage, JOBS, mainSpell, masteryAttackPower, type JobDef } from "../classes";
+import { findMasterySkill, isMage, JOBS, mainSpell, masteryAttackPower, skillFitsWeapon, type JobDef } from "../classes";
 import type { GameData, SkillData, Weapon } from "../data";
 import { tr, tx } from "../i18n";
 import { JOB1_GUIDES, RECS } from "../recs";
 import { currentJob, currentSkill, currentSpec, state, toCharacter } from "./calc";
-import { esc, iconOf, n1, n2 } from "./dom";
+import { esc, iconOf, n0, n1, n2 } from "./dom";
+import { actionWord } from "./explain";
 import { saveView, view } from "./view";
 
 const MEOWDB_DMG = "https://meowdb.com/msclassic/formulas/damage";
@@ -16,7 +17,7 @@ const DUMMY: MonsterInput = { name: "Dummy", level: 1, hp: 1e9, wdef: 0, mdef: 0
 let sampleLevel = view().sampleLevel ?? 50;
 
 const confLabel = (c: Confidence) => ({
-  verified: tr("đã kiểm chứng", "verified"), published: tr("MeowDB công bố", "MeowDB published"),
+  verified: tr("đã kiểm chứng", "verified"), published: tr("nguồn công bố", "published"),
   inferred: tr("suy luận", "inferred"), model: tr("mô hình", "model"),
 })[c];
 
@@ -127,7 +128,33 @@ function scrollMatrix(data: GameData): string {
   <p class="hint" style="margin-top:8px">${tr("Mũ, áo trên, quần, giày, khiên <b>không có sớ tăng chỉ số damage</b> trong Classic (chỉ ACC, HP, MP, DEF, tốc độ…). Nguồn: dữ liệu client (OSMS).", "Hats, tops, bottoms, shoes and shields have <b>no damage-stat scrolls</b> in Classic (only ACC, HP, MP, DEF, speed…). Source: client data (OSMS).")}</p>`;
 }
 
-export function renderFormulas(root: HTMLElement, data: GameData): void {
+/** Which multiplier each attack skill uses, job by job, as the calculation applies it. */
+function skillMatrix(data: GameData, rs: Ruleset): string {
+  const rows = JOBS.flatMap((job) => data.skills.filter((s) => s.attack && s.jobId === job.id && s.kind === "weapon").flatMap((s) => {
+    const fits = job.weapons.filter((w) => skillFitsWeapon(s, w));
+    const ov = resolveOverride(rs, s);
+    const seen = new Map<string, string[]>(); // same way of hitting → the weapons it holds for
+    for (const w of fits) {
+      const char: CharacterInput = { level: 1, stats: { STR: 1, DEX: 1, INT: 1, LUK: 1 }, totalWatk: 1, totalMatk: 1, weapon: w, masteryLevel: 10, critRatePct: 0, critDamagePct: 100 };
+      const how = actionOdds(rs, w, resolveAction(char, rs, { skill: s, skillLevel: 1 }))
+        .map((o) => `${actionWord(o.action, w)}${o.p < 1 ? ` ${Math.round(o.p * 100)}%` : ""} ×${n2(ov.weaponMult ?? weaponMultipliers(rs, w, o.action)[0]!.value)}`).join(", ");
+      seen.set(how, [...(seen.get(how) ?? []), rs.weapons[w].label]);
+    }
+    const top = s.levels.at(-1)!;
+    const hits = (top.attackCount ?? 1) * (top.bulletCount ?? 1);
+    if (!top.damage || !seen.size) return [];
+    return [`<tr class="${currentJob().line.includes(job.id) ? "sel" : ""}"><th scope="row"><span class="namecell">${iconOf(s, 24)}${esc(s.name)}</span></th><td>${esc(job.label)}</td>
+      <td class="wrap">${[...seen].map(([how, weapons]) => `${seen.size > 1 ? `<span class="muted">${esc(weapons.join(", "))}:</span> ` : ""}${esc(how)}`).join("<br>")}</td>
+      <td class="num">${ov.fixedMastery !== undefined ? tr(`luôn ${n0(ov.fixedMastery * 100)}%`, `always ${n0(ov.fixedMastery * 100)}%`) : tr("theo mastery", "by mastery")}</td>
+      <td class="num">${n0(top.damage)}%${hits > 1 ? ` × ${hits}` : ""}</td></tr>`];
+  }));
+  return `<div class="table-wrap" tabindex="0" role="region" aria-label="${esc(tr("Hệ số theo skill", "Multipliers by skill"))}"><table class="dt" id="skill-matrix">
+    <thead><tr><th scope="col">Skill</th><th scope="col">${tr("Nghề", "Job")}</th><th scope="col">${tr("Kiểu đánh và hệ số W", "How it hits, and W")}</th><th scope="col" class="num">${tr("Thấp nhất tính", "Lowest roll counts")}</th><th scope="col" class="num">${tr("Damage ở level tối đa", "Damage at max level")}</th></tr></thead>
+    <tbody>${rows.join("")}</tbody>
+    <caption>${tr("Dòng có vạch cam: skill nghề bạn dùng được. Phép không dùng hệ số vũ khí nên không có ở đây.", "Rows with an orange edge: skills your job can use. Spells use no weapon multiplier, so they are not listed.")}</caption></table></div>`;
+}
+
+export function renderFormulas(root: HTMLElement, data: GameData, onExplain: () => void): void {
   const rs = getRuleset(state.ruleset);
   const prev = rs.id === RULESET_V2_1_0.id ? rs : RULESET_V2_1_0;
   const types = Object.keys(rs.weapons).filter((t) => t !== "barehand") as WeaponType[];
@@ -163,7 +190,7 @@ export function renderFormulas(root: HTMLElement, data: GameData): void {
 
   const sections: Array<[string, string]> = [
     ["f-phys", tr("Damage vật lý", "Physical damage")], ["f-magic", tr("Damage phép", "Magic damage")], ["f-mob", tr("Phía quái", "Monster side")],
-    ["f-kill", tr("Số lần để hạ", "Casts to kill")], ["f-acc", tr("Đánh trúng, EXP", "Hit chance, EXP")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
+    ["f-kill", tr("Số lần để hạ", "Casts to kill")], ["f-acc", tr("Đánh trúng, EXP", "Hit chance, EXP")], ["f-weapon", tr("Hệ số vũ khí", "Weapon multipliers")], ["f-skills", tr("Hệ số theo skill", "By skill")], ["f-equiv", tr("Quy đổi theo class", "Conversions by class")],
     ["f-scroll", tr("Sớ", "Scrolls")], ["f-recs", tr("Ưu tiên đồ", "Gear priorities")], ["f-unknown", tr("Chưa chắc", "Unsure")],
   ];
 
@@ -183,7 +210,7 @@ M   = (Mastery / 10 + 0.1) × 0.7       → mastery 10 = 0.77, ${tr("chưa có",
         <li>${tr("<b>Chính / Phụ</b> theo vũ khí, không theo nghề: kiếm, rìu, chùy, thương, giáo, đũa/gậy đánh thường → STR / DEX; cung, nỏ → DEX / STR; dao găm, vuốt → LUK / STR + DEX.", "<b>Main / second</b> stats follow the weapon, not the job: swords, axes, blunts, spears, polearms, wands/staves swung → STR / DEX; bows, crossbows → DEX / STR; daggers, claws → LUK / STR + DEX.")}</li>
         <li>${tr("<b>AP</b> = Attack Power từ buff và thuốc (Rage, Warrior Potion…) và từ Claw Mastery. Nó cộng ở đây, không cộng vào W.ATK.", "<b>AP</b> = Attack Power from buffs and potions (Rage, Warrior Potion…) and from Claw Mastery. It is added here, not to W.ATK.")}</li>
         <li>${tr("Mỗi hit gồm <b>2 lần roll độc lập</b>: một trong khoảng 0.8–1.0, một cho mastery. Vì vậy damage dồn về giữa, không chia đều từ min tới max.", "Each hit is <b>two independent rolls</b>: one in 0.8–1.0 and one for mastery. So damage bunches toward the middle instead of spreading evenly from min to max.")}</li>
-        <li>${tr("Đánh cận bằng vũ khí tầm xa (quái áp sát, Power Knockback): W = 1.0 và mẫu số 300 thay cho 100.", "Ranged weapons hitting up close (monster on top of you, Power Knockback): W = 1.0 and divisor 300 instead of 100.")}</li>
+        <li>${tr("Đánh cận bằng vũ khí tầm xa (quái áp sát, Power Knockback): W = 1.0 và mẫu số 300 thay cho 100. Cung quật, vuốt đâm, nỏ một nửa quật một nửa đâm.", "Ranged weapons hitting up close (monster on top of you, Power Knockback): W = 1.0 and divisor 300 instead of 100. Bows swing, claws stab, crossbows do either half the time.")}</li>
         <li>${tr("Vũ khí cận chiến có hai kiểu đánh: mỗi đòn có <b>60% là chém, 40% là đâm</b> (NiaDB), mỗi kiểu một hệ số W. Vài skill cố định: Double Stab, Savage Blow, Final Attack: Spear luôn đâm; Steal, Final Attack: Axe, Blunt, Polearm luôn chém; Rush dùng số ở giữa.", "Melee weapons attack in two ways: each attack is <b>a swing 60% of the time and a stab 40%</b> (NiaDB), each with its own W. Some skills are fixed: Double Stab, Savage Blow and Final Attack: Spear always stab; Steal and Final Attack: Axe, Blunt and Polearm always swing; Rush uses the midpoint.")}</li>
         <li>${tr("Dải <b>ATTACK</b> trong bảng nhân vật = MIN–MAX của đánh thường, làm tròn xuống; vũ khí vừa chém vừa đâm thì lấy từ MIN thấp nhất tới MAX cao nhất. Đã khớp đúng với game: 637–815 (DEX 312, STR 40, W.ATK 83, nỏ W = 2.7) và 585–747 (DEX 304, W = 2.5 trước 9/12).", "The <b>ATTACK</b> range in the stat window = basic attack MIN–MAX, rounded down; for weapons that swing and stab, the lowest MIN to the highest MAX. It matches the game exactly: 637–815 (DEX 312, STR 40, W.ATK 83, crossbow W = 2.7) and 585–747 (DEX 304, W = 2.5 before Dec 9).")}</li>
       </ul>
@@ -245,8 +272,14 @@ ${tr("trúng", "hit")} = (1 + f − AVOID / A) / (2f)        ${tr("giới hạn 
           ${(["swing", "stab", "shoot", "mixed"] as const).map((a) => multCell(rs, t, a, prev)).join("")}</tr>`).join("")}</tbody>
         <caption>${tr(`Ô tô màu = đổi so với ${esc(tx(prev.patch))}. Rê chuột hoặc chọn ô để xem nguồn.`, `Shaded cells changed since ${esc(tx(prev.patch))}. Hover or focus a cell for its source.`)}</caption>
       </table></div>
-      <p class="hint" style="margin-top:8px">${tr("Nexon không công bố số; số mới lấy từ", "Nexon publishes no numbers; new values come from")} ${link("https://meowdb.com/msclassic/patch-notes/2026-12-09", tr("phân tích patch 9/12 của MeowDB", "MeowDB's Dec 9 patch analysis"))}${tr(", riêng nỏ đã đối chiếu bằng dải ATTACK trong game.", "; the crossbow value is checked against the in-game ATTACK range.")}
+      <p class="hint" style="margin-top:8px">${tr("Nexon không công bố số. OSMS đọc bảng này từ client v3.0.0 và henesys.gg cũng ra đúng vậy; số mới xem ở", "Nexon publishes no numbers. OSMS read this table from the v3.0.0 client and henesys.gg has the same; for what changed see")} ${link("https://meowdb.com/msclassic/patch-notes/2026-12-09", tr("phân tích patch 9/12 của MeowDB", "MeowDB's Dec 9 patch analysis"))}${tr(", riêng nỏ đã đối chiếu bằng dải ATTACK trong game.", "; the crossbow value is checked against the in-game ATTACK range.")}
       ${RULESETS.map((r) => `${esc(r.id)}: ${esc(tx(r.notes))}`).join(" ")}</p>
+    </section>
+
+    <section id="f-skills">
+      <h3>${tr("Skill nào dùng hệ số nào", "Which skill uses which multiplier")}</h3>
+      <p>${tr("Hệ số W phụ thuộc <b>kiểu đánh</b> chứ không phụ thuộc tên skill. Ví dụ Spear chém chỉ ×1,5 nhưng đâm ×3,5, nên Final Attack: Spear (luôn đâm) ăn trọn ×3,5. Lucky Seven là ngoại lệ có hệ số riêng ×3.", "W depends on <b>how the attack lands</b>, not on the skill's name. A Spear swings at only ×1.5 but stabs at ×3.5, so Final Attack: Spear, which always stabs, gets the full ×3.5. Lucky Seven is the exception with its own ×3.")} <a href="#calc" data-explain>${tr("Xem với chỉ số của bạn", "See it with your stats")}</a></p>
+      ${skillMatrix(data, rs)}
     </section>
 
     <section id="f-equiv">
@@ -293,9 +326,9 @@ ${tr("trúng", "hit")} = (1 + f − AVOID / A) / (2f)        ${tr("giới hạn 
     <section id="f-unknown">
       <h3>${tr("Chưa chắc / chưa có", "Unsure or missing")}</h3>
       <ul>
-        <li>${tr("Hệ số sau 9/12 của kiếm 1 tay, rìu/chùy 1 tay, đũa/gậy chưa có ảnh chụp game để đối chiếu (đang dùng số MeowDB).", "Post-Dec 9 multipliers for 1H swords, 1H axes/blunts and wands/staves have no screenshot check yet (MeowDB values used).")}</li>
-        <li>${tr("Tỉ lệ đánh trúng quái chưa tính vào số lần đánh.", "Hit chance is not part of the cast counts yet.")}</li>
-        <li>${tr("Tỉ lệ 60% chém / 40% đâm và Attack Power của Claw Mastery chưa có ảnh chụp game để đối chiếu (theo NiaDB và file game).", "The 60% swing / 40% stab odds and Claw Mastery's Attack Power have no screenshot check yet (NiaDB and game files used).")}</li>
+        <li>${tr("Ngoài nỏ, hệ số sau 9/12 chưa có ảnh chụp game để đối chiếu. Ba nguồn độc lập cho cùng một bảng: OSMS (đọc từ client v3.0.0), henesys.gg và MeowDB.", "Apart from crossbows, post-Dec 9 multipliers have no screenshot check yet. Three independent sources give the same table: OSMS (read from the v3.0.0 client), henesys.gg and MeowDB.")}</li>
+        <li>${tr("Steal: client không khoá kiểu chém hay đâm; trang tính theo chém (×1) như NiaDB ghi.", "Steal: the client does not fix it to a swing or a stab; the page counts a swing (×1), as NiaDB lists it.")}</li>
+        <li>${tr("Tỉ lệ 60% chém / 40% đâm và Attack Power của Claw Mastery chưa có ảnh chụp game để đối chiếu (theo OSMS, NiaDB và file game).", "The 60% swing / 40% stab odds and Claw Mastery's Attack Power have no screenshot check yet (OSMS, NiaDB and game files used).")}</li>
         <li>${tr("Chảy máu, bỏng, độc, Spear Mastery bỏ qua phòng thủ, và skill giảm phòng thủ quái chưa cộng vào damage.", "Bleeds, burns, poison, Spear Mastery's defense skip and defense debuffs are not added to the damage.")}</li>
       </ul>
     </section>
@@ -304,11 +337,12 @@ ${tr("trúng", "hit")} = (1 + f − AVOID / A) / (2f)        ${tr("giới hạn 
   root.querySelector<HTMLSelectElement>("#eq-level")?.addEventListener("change", (e) => {
     sampleLevel = Number((e.target as HTMLSelectElement).value);
     saveView({ sampleLevel });
-    renderFormulas(root, data);
+    renderFormulas(root, data, onExplain);
     root.querySelector("#f-equiv")?.scrollIntoView();
   });
   root.querySelectorAll<HTMLAnchorElement>("[data-go]").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     root.querySelector(`#${a.dataset.go}`)?.scrollIntoView({ behavior: "smooth" });
   }));
+  root.querySelector("[data-explain]")?.addEventListener("click", (e) => { e.preventDefault(); onExplain(); });
 }

@@ -81,7 +81,7 @@ export function swapCard(x: Swap): string {
       <div class="table-wrap" style="margin-top:12px"><table class="dt compact snug">
         <thead><tr><th scope="col"></th><th scope="col" class="num">${tr("Đang cầm", "In hand")}</th><th scope="col" class="num">${tr("Đổi sang", "New")}</th><th scope="col" class="num">${tr("Hơn kém", "Change")}</th></tr></thead>
         <tbody>
-          ${row(tr("Damage mỗi hit", "Damage per hit"), n0(a.dmg), n0(b.dmg), diff, signed(b.dmg - a.dmg, 0), "up")}
+          ${row(tr("Damage TB mỗi hit", "Avg damage per hit"), n0(a.dmg), n0(b.dmg), diff, signed(b.dmg - a.dmg, 0), "up")}
           ${row(tr("Hạ 9/10 con", "Kills 9 in 10"), casts(a.c90), casts(b.c90), b.c90 - a.c90, signed(b.c90 - a.c90, 0), "down")}
           ${row(tr(`Hạ trong ${casts(x.target)}`, `Within ${casts(x.target)}`), prob(a.p), prob(b.p), pts, `${signed(pts, 0)} ${tr("điểm", "pts")}`, "up")}
         </tbody></table></div>

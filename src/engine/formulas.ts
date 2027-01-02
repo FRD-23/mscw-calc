@@ -16,7 +16,7 @@ export function masteryFactor(masteryLevel: number, rs: Ruleset): number {
 /** The weapon table action used for a given attack action. */
 function tableAction(action: Action): "swing" | "stab" | "shoot" | "mixed" {
   if (action === "closeSwing" || action === "natural") return "swing";
-  if (action === "closeStab") return "stab";
+  if (action === "closeStab" || action === "close") return "stab";
   return action;
 }
 
@@ -36,6 +36,10 @@ export function hasAction(rs: Ruleset, weapon: WeaponType, action: Action): bool
 
 /** The single actions behind an action, with their odds: "natural" is a swing or a stab. */
 export function actionOdds(rs: Ruleset, weapon: WeaponType, action: Action): Array<{ action: Action; p: number }> {
+  if (action === "close") { // OSMS, read from the client: bows swing, claws stab, crossbows do either
+    if (weapon === "bow") return [{ action: "closeSwing", p: 1 }];
+    return weapon === "crossbow" ? [{ action: "closeSwing", p: 0.5 }, { action: "closeStab", p: 0.5 }] : [{ action: "closeStab", p: 1 }];
+  }
   if (action !== "natural") return [{ action, p: 1 }];
   const { swing, stab } = rs.weapons[weapon].mult;
   if (!swing?.length) return [{ action: "stab", p: 1 }];

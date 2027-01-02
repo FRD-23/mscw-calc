@@ -15,6 +15,7 @@ Trang cá nhân, phi thương mại để tính damage, xác suất hạ quái t
 | `src/engine/leveling.ts` | Bảng EXP lên cấp, nhân vật sau N level |
 | `src/engine/planner.ts` | Kế hoạch sớ: tìm cách ép làm tăng tỉ lệ hạ quái trong N lần nhiều nhất cho mỗi meso (quy hoạch động theo slot, sớ trượt vẫn mất slot), rồi kiểm lại bằng công thức đầy đủ |
 | `src/ui/planner-thread.ts`, `planner-worker.ts` | Chạy phần tìm kế hoạch và bảng "muốn hạ nhanh hơn thì cần gì" ở luồng riêng để trang không bị đứng |
+| `src/engine/breakdown.ts`, `src/ui/explain.ts` | Tách công thức damage thành từng bước với số của người dùng, và hệ số từng đòn của class |
 | `src/ui/track.ts` | Thanh theo dõi ở mọi tab: số lần hạ, damage mỗi hit, chỉ số |
 | `src/ui/swap.ts` | So vũ khí đang cầm với vũ khí muốn đổi |
 | `src/ui/chars.ts` | Lưu nhiều nhân vật trong trình duyệt |

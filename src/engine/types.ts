@@ -17,7 +17,7 @@ export type WeaponType =
  * swinging or stabbing; "mixed" = the fixed midpoint of the two (Rush);
  * "close" = a ranged weapon hitting up close.
  */
-export type Action = "natural" | "swing" | "stab" | "shoot" | "mixed" | "closeSwing" | "closeStab";
+export type Action = "natural" | "swing" | "stab" | "shoot" | "mixed" | "closeSwing" | "closeStab" | "close"; // close: a ranged weapon used up close, however it lands
 
 export type StatName = "STR" | "DEX" | "INT" | "LUK";
 

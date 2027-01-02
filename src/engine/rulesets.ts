@@ -4,6 +4,9 @@
 // Sources
 // - MeowDB damage formulas: https://meowdb.com/msclassic/formulas/damage
 // - MeowDB patch analysis 2026-12-09: https://meowdb.com/msclassic/patch-notes/2026-12-09
+// - OSMS formulas (read from the v3.0.0 client): https://osmsdataexplorer.com — same
+//   multipliers, mastery, swing odds, Lucky Seven 3.0 / 0.5, Iron Arrow 0.8^n, divisors
+// - henesys.gg formulas (launch client + Dec 9): https://henesys.gg/guides/formulas — same
 // - In-game screenshots (crossbow 2.5 -> 2.7): see tests/golden/
 
 import { T } from "./text";
@@ -73,18 +76,8 @@ const MULT_V3: MultTable = {
       note: "Also published by MeowDB",
     },
   ]),
-  wand: {
-    swing: [
-      { value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred", note: "Change not listed by Nexon; detected by MeowDB" },
-    ],
-    stab: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
-    mixed: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
-  },
-  staff: {
-    swing: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
-    stab: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
-    mixed: [{ value: 2.0, source: "MeowDB", url: MEOWDB_PATCH_1209, confidence: "inferred" }],
-  },
+  wand: { swing: pub(2.0, MEOWDB_PATCH_1209), stab: pub(2.0, MEOWDB_PATCH_1209), mixed: pub(2.0, MEOWDB_PATCH_1209) },
+  staff: { swing: pub(2.0, MEOWDB_PATCH_1209), stab: pub(2.0, MEOWDB_PATCH_1209), mixed: pub(2.0, MEOWDB_PATCH_1209) },
   barehand: { stab: pub(1.0), mixed: pub(1.0) },
 };
 
@@ -111,7 +104,7 @@ const PROC = T(
 );
 const SKILL_OVERRIDES: Ruleset["skillOverrides"] = {
   "3001003": {
-    action: "closeSwing",
+    action: "close",
     alwaysCrit: true,
     note: T(
       "Power Knockback luôn crit (mô tả skill) và dùng đòn đánh cận của vũ khí tầm xa (NiaDB).",
@@ -120,7 +113,13 @@ const SKILL_OVERRIDES: Ruleset["skillOverrides"] = {
   },
   "4001002": { action: "stab" }, // Double Stab
   "4201003": { action: "stab" }, // Savage Blow
-  "4201002": { action: "swing" }, // Steal: NiaDB lists a fixed W of 1.0 for daggers
+  "4201002": {
+    action: "swing",
+    note: T(
+      "Steal: tính theo kiểu chém (×1) như NiaDB ghi. Client không khoá kiểu đánh của skill này nên chưa chắc.",
+      "Steal: counted as a swing (×1), as NiaDB lists it. The client does not fix this skill's action, so this is not certain.",
+    ),
+  },
   "1101005": { action: "mixed" }, "1201005": { action: "mixed" }, "1301005": { action: "mixed" }, // Rush
   "1101000": { note: PROC }, "1201000": { note: PROC }, "3101000": { note: PROC }, "3201000": { note: PROC },
   "1101001": { action: "swing", note: PROC }, "1201001": { action: "swing", note: PROC },
